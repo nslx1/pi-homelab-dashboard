@@ -7,11 +7,11 @@ Wants=network-online.target
 Type=simple
 User=pizero2w
 Group=pizero2w
-WorkingDirectory=/home/pizero2w/pi-dashboard
+WorkingDirectory=/home/pizero2w/pi-homelab-dashboard
 Environment=DASH_HOST=0.0.0.0
 Environment=DASH_PORT=8080
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/home/pizero2w/pi-dashboard/venv/bin/python app.py
+ExecStart=/home/pizero2w/pi-homelab-dashboard/venv/bin/python app.py
 Restart=always
 RestartSec=5
 MemoryMax=200M

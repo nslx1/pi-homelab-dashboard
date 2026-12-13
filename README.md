@@ -33,7 +33,9 @@ sudo systemctl enable --now pi-dashboard
 systemctl status pi-dashboard --no-pager
 ```
 
-Change the user and the folder in `pi-dashboard.service` if yours differ.
+The unit expects the folder `/home/pizero2w/pi-homelab-dashboard` and the user
+`pizero2w`. Edit those two paths in `pi-dashboard.service` if yours differ, then
+run `sudo systemctl daemon-reload` and `sudo systemctl restart pi-dashboard`.
 Check the log with `journalctl -u pi-dashboard -n 30 --no-pager`.
 
 ## Change the settings
