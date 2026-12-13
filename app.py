@@ -25,20 +25,36 @@ app = Flask(__name__)
 # Settings you may want to change
 # --------------------------------------------------------------------------
 
-SERVICES = [
+DEFAULT_SERVICES = [
     {"label": "Pi-hole", "unit": "pihole-FTL"},
     {"label": "Tailscale", "unit": "tailscaled"},
     {"label": "log2ram", "unit": "log2ram"},
     {"label": "Discord Bot", "unit": "mybot"},
 ]
 
-LINKS = [
+DEFAULT_LINKS = [
     {"label": "Pi-hole", "url": "http://192.168.68.64/admin", "note": "Ad blocking"},
     {"label": "Router", "url": "http://192.168.68.1", "note": "Deco admin"},
     {"label": "Tailscale", "url": "https://login.tailscale.com/admin/machines", "note": "Remote access"},
 ]
 
-THRESHOLDS = {"cpu": 90, "mem": 90, "disk": 90, "temp": 75}
+DEFAULT_THRESHOLDS = {"cpu": 90, "mem": 90, "disk": 90, "temp": 75}
+
+
+def load_config() -> tuple[list, list, dict]:
+    """Read config.py next to this file. Use the defaults if it is missing."""
+    try:
+        import config as user_config
+    except ImportError:
+        return DEFAULT_SERVICES, DEFAULT_LINKS, DEFAULT_THRESHOLDS
+    return (
+        getattr(user_config, "SERVICES", DEFAULT_SERVICES),
+        getattr(user_config, "LINKS", DEFAULT_LINKS),
+        getattr(user_config, "THRESHOLDS", DEFAULT_THRESHOLDS),
+    )
+
+
+SERVICES, LINKS, THRESHOLDS = load_config()
 
 DISK_PATH = "/" if os.name == "posix" else "C:\\"
 
@@ -107,20 +123,34 @@ def read_throttled() -> str | None:
         return None
 
 
-def service_state(unit: str) -> str:
-    """Return 'active', 'inactive', 'failed', 'unknown' and so on."""
+def read_service(unit: str) -> dict:
+    """Return the systemd load state and active state of a unit.
+
+    LoadState is 'loaded' for a unit that exists and 'not-found' for a name
+    that is not installed on this machine.
+    """
     if not shutil.which("systemctl"):
-        return "unknown"
+        return {"load": None, "active": "unknown"}
     try:
         out = subprocess.run(
-            ["systemctl", "is-active", unit],
+            ["systemctl", "show", "-p", "LoadState", "-p", "ActiveState", "--no-pager", unit],
             capture_output=True,
             text=True,
             timeout=2,
         )
-        return (out.stdout or out.stderr).strip() or "unknown"
     except (OSError, subprocess.SubprocessError):
-        return "unknown"
+        return {"load": None, "active": "unknown"}
+
+    load = None
+    active = "unknown"
+    for line in out.stdout.splitlines():
+        key, _, value = line.partition("=")
+        value = value.strip()
+        if key == "LoadState":
+            load = value
+        elif key == "ActiveState":
+            active = value or "unknown"
+    return {"load": load, "active": active}
 
 
 def read_network() -> dict:
@@ -190,11 +220,14 @@ def collect() -> dict:
     net = read_network()
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        service_jobs = {entry["unit"]: pool.submit(service_state, entry["unit"]) for entry in SERVICES}
-        services = [
-            {"label": entry["label"], "unit": entry["unit"], "state": service_jobs[entry["unit"]].result()}
-            for entry in SERVICES
-        ]
+        jobs = {entry["unit"]: pool.submit(read_service, entry["unit"]) for entry in SERVICES}
+        unit_info = {unit: job.result() for unit, job in jobs.items()}
+
+    services = []
+    for entry in SERVICES:
+        info = unit_info[entry["unit"]]
+        state = "not-installed" if info["load"] == "not-found" else info["active"]
+        services.append({"label": entry["label"], "unit": entry["unit"], "state": state})
 
     checks: dict[str, tuple[bool, str, str]] = {}
     if net["online"]:
@@ -230,14 +263,20 @@ def collect() -> dict:
 
     for entry in services:
         key = f"svc:{entry['unit']}"
-        if entry["state"] in ("inactive", "failed", "deactivating", "dead"):
+        if entry["state"] == "not-installed":
+            checks[key] = (False, "ok", f"{entry['label']} is not installed")
+        elif entry["state"] in ("inactive", "failed", "deactivating", "dead"):
             checks[key] = (True, "crit", f"{entry['label']} is {entry['state']}")
         else:
             checks[key] = (False, "ok", f"{entry['label']} is up")
 
     alerts = update_alerts(checks)
 
-    down = [entry["label"] for entry in services if entry["state"] not in ("active", "unknown", "activating")]
+    down = [
+        entry["label"]
+        for entry in services
+        if entry["state"] not in ("active", "activating", "unknown", "not-installed")
+    ]
     if not net["online"]:
         overall = "offline"
     elif down:

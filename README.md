@@ -40,11 +40,20 @@ Check the log with `journalctl -u pi-dashboard -n 30 --no-pager`.
 
 ## Change the settings
 
-Edit the top of `app.py`:
+Edit `config.py`, not `app.py`. Then restart:
 
-- `SERVICES` — systemd unit names. A wrong name shows as offline.
-- `LINKS` — the shortcuts at the bottom of the page.
-- `THRESHOLDS` — when an alert is raised.
+```bash
+sudo systemctl restart pi-dashboard
+```
+
+- `SERVICES` — the rows under *Services*. Use real systemd unit names
+  (`systemctl list-units --type=service`).
+- `LINKS` — the buttons at the bottom of the page.
+- `THRESHOLDS` — the limits that raise an alert.
+
+A service name that does not exist on the Pi shows as **Not installed** and
+does not make the pill say **Degraded**. Only a real unit that is stopped or
+failed does that.
 
 ## Notes
 

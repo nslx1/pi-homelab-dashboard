@@ -34,9 +34,12 @@ function renderServices(services) {
   for (const service of services) {
     const el = document.querySelector(`[data-unit="${service.unit}"]`);
     if (!el) continue;
-    const active = service.state === "active" || service.state === "activating";
-    setPill(el, active ? "ok" : service.state === "unknown" ? "muted" : "bad",
-      active ? "Online" : service.state === "unknown" ? "Unknown" : "Offline");
+    const state = service.state;
+    if (state === "not-installed") setPill(el, "muted", "Not installed");
+    else if (state === "active" || state === "activating") setPill(el, "ok", "Online");
+    else if (state === "unknown") setPill(el, "muted", "Unknown");
+    else if (state === "failed") setPill(el, "bad", "Failed");
+    else setPill(el, "bad", "Offline");
   }
 }
 
