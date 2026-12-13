@@ -1,0 +1,293 @@
+"""Small Flask dashboard for a Raspberry Pi homelab.
+
+Run on the Pi:   DASH_HOST=0.0.0.0 python3 app.py
+Open on the Pi:  http://127.0.0.1:8080
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import socket
+import subprocess
+import threading
+import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+
+import psutil
+from flask import Flask, jsonify, render_template
+
+app = Flask(__name__)
+
+# --------------------------------------------------------------------------
+# Settings you may want to change
+# --------------------------------------------------------------------------
+
+SERVICES = [
+    {"label": "Pi-hole", "unit": "pihole-FTL"},
+    {"label": "Tailscale", "unit": "tailscaled"},
+    {"label": "log2ram", "unit": "log2ram"},
+    {"label": "Discord Bot", "unit": "mybot"},
+]
+
+LINKS = [
+    {"label": "Pi-hole", "url": "http://192.168.68.64/admin", "note": "Ad blocking"},
+    {"label": "Router", "url": "http://192.168.68.1", "note": "Deco admin"},
+    {"label": "Tailscale", "url": "https://login.tailscale.com/admin/machines", "note": "Remote access"},
+]
+
+THRESHOLDS = {"cpu": 90, "mem": 90, "disk": 90, "temp": 75}
+
+DISK_PATH = "/" if os.name == "posix" else "C:\\"
+
+CACHE_SECONDS = 2.0
+_cache = {"ts": 0.0, "data": None}
+_cache_lock = threading.Lock()
+
+ALERT_HISTORY: deque = deque(maxlen=12)
+_alert_state: dict[str, bool] = {}
+
+
+# --------------------------------------------------------------------------
+# Helpers
+# --------------------------------------------------------------------------
+
+
+def gb(value: int) -> float:
+    return round(value / (1024 ** 3), 1)
+
+
+def fmt_uptime(seconds: float) -> str:
+    minutes = int(seconds // 60)
+    days, minutes = divmod(minutes, 60 * 24)
+    hours, minutes = divmod(minutes, 60)
+    if days:
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"
+
+
+def read_temp() -> float | None:
+    """Return the CPU temperature in Celsius, or None."""
+    try:
+        temps = psutil.sensors_temperatures()
+    except (AttributeError, OSError):
+        temps = None
+    if temps:
+        for name in ("cpu_thermal", "soc_thermal", "coretemp", "acpitz"):
+            if temps.get(name):
+                return round(float(temps[name][0].current), 1)
+        for entries in temps.values():
+            if entries:
+                return round(float(entries[0].current), 1)
+    # Fallback for Raspberry Pi OS without psutil sensor support
+    try:
+        with open("/sys/class/thermal/thermal_zone0/temp", encoding="utf-8") as handle:
+            return round(int(handle.read().strip()) / 1000.0, 1)
+    except (OSError, ValueError):
+        return None
+
+
+def read_throttled() -> str | None:
+    """Return the vcgencmd throttled value, for example '0x0'."""
+    if not shutil.which("vcgencmd"):
+        return None
+    try:
+        out = subprocess.run(
+            ["vcgencmd", "get_throttled"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        return out.stdout.strip().split("=")[-1] or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def service_state(unit: str) -> str:
+    """Return 'active', 'inactive', 'failed', 'unknown' and so on."""
+    if not shutil.which("systemctl"):
+        return "unknown"
+    try:
+        out = subprocess.run(
+            ["systemctl", "is-active", unit],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        return (out.stdout or out.stderr).strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def read_network() -> dict:
+    """Test real connectivity with a TCP connect, not a ping."""
+    for host in ("1.1.1.1", "8.8.8.8"):
+        started = time.monotonic()
+        try:
+            with socket.create_connection((host, 53), timeout=1.5):
+                ms = round((time.monotonic() - started) * 1000)
+                return {"online": True, "ms": ms, "ip": local_ip()}
+        except OSError:
+            continue
+    return {"online": False, "ms": None, "ip": local_ip()}
+
+
+def local_ip() -> str | None:
+    try:
+        for name, addrs in psutil.net_if_addrs().items():
+            if name.startswith("lo"):
+                continue
+            for addr in addrs:
+                if addr.family == socket.AF_INET and not addr.address.startswith("127."):
+                    if name.startswith(("wlan", "en", "eth", "Ethernet", "Wi-Fi")):
+                        return addr.address
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("1.1.1.1", 53))
+            return sock.getsockname()[0]
+    except OSError:
+        return None
+
+
+# --------------------------------------------------------------------------
+# Alerts
+# --------------------------------------------------------------------------
+
+
+def update_alerts(checks: dict[str, tuple[bool, str, str]]) -> list[dict]:
+    """Keep a short history. One entry when a problem starts, one when it clears.
+
+    checks maps a key to (is_problem, level, message).
+    """
+    for key, (is_problem, level, message) in checks.items():
+        was = _alert_state.get(key, False)
+        if is_problem and not was:
+            ALERT_HISTORY.append(
+                {"time": datetime.now().strftime("%H:%M"), "level": level, "message": message}
+            )
+        elif not is_problem and was:
+            ALERT_HISTORY.append(
+                {"time": datetime.now().strftime("%H:%M"), "level": "ok", "message": f"Cleared: {message}"}
+            )
+        _alert_state[key] = is_problem
+    return list(reversed(ALERT_HISTORY))[:8]
+
+
+# --------------------------------------------------------------------------
+# Collect everything
+# --------------------------------------------------------------------------
+
+
+def collect() -> dict:
+    cpu_pct = psutil.cpu_percent(interval=None)
+    mem = psutil.virtual_memory()
+    disk = psutil.disk_usage(DISK_PATH)
+    temp = read_temp()
+    throttled = read_throttled()
+    net = read_network()
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        service_jobs = {entry["unit"]: pool.submit(service_state, entry["unit"]) for entry in SERVICES}
+        services = [
+            {"label": entry["label"], "unit": entry["unit"], "state": service_jobs[entry["unit"]].result()}
+            for entry in SERVICES
+        ]
+
+    checks: dict[str, tuple[bool, str, str]] = {}
+    if net["online"]:
+        checks["net"] = (False, "ok", "Network is back")
+    else:
+        checks["net"] = (True, "crit", "No internet connection")
+
+    if cpu_pct > THRESHOLDS["cpu"]:
+        checks["cpu"] = (True, "warn", f"CPU at {cpu_pct:.0f}%")
+    else:
+        checks["cpu"] = (False, "ok", f"CPU at {cpu_pct:.0f}%")
+
+    if mem.percent > THRESHOLDS["mem"]:
+        checks["mem"] = (True, "warn", f"RAM at {mem.percent:.0f}%")
+    else:
+        checks["mem"] = (False, "ok", f"RAM at {mem.percent:.0f}%")
+
+    if disk.percent > THRESHOLDS["disk"]:
+        checks["disk"] = (True, "crit", f"Storage at {disk.percent:.0f}%")
+    else:
+        checks["disk"] = (False, "ok", f"Storage at {disk.percent:.0f}%")
+
+    if temp is not None:
+        if temp > THRESHOLDS["temp"]:
+            checks["temp"] = (True, "crit", f"Temperature at {temp:.1f}C")
+        else:
+            checks["temp"] = (False, "ok", f"Temperature at {temp:.1f}C")
+
+    if throttled and throttled.lower() not in ("0x0", "0"):
+        checks["power"] = (True, "crit", f"Power problem, throttled={throttled}")
+    else:
+        checks["power"] = (False, "ok", "Power is stable")
+
+    for entry in services:
+        key = f"svc:{entry['unit']}"
+        if entry["state"] in ("inactive", "failed", "deactivating", "dead"):
+            checks[key] = (True, "crit", f"{entry['label']} is {entry['state']}")
+        else:
+            checks[key] = (False, "ok", f"{entry['label']} is up")
+
+    alerts = update_alerts(checks)
+
+    down = [entry["label"] for entry in services if entry["state"] not in ("active", "unknown", "activating")]
+    if not net["online"]:
+        overall = "offline"
+    elif down:
+        overall = "degraded"
+    else:
+        overall = "online"
+
+    return {
+        "host": socket.gethostname(),
+        "time": datetime.now().strftime("%H:%M:%S"),
+        "overall": overall,
+        "cpu": {"pct": round(cpu_pct, 0), "cores": psutil.cpu_count(), "load": round(os.getloadavg()[0], 2) if hasattr(os, "getloadavg") else None},
+        "mem": {"pct": round(mem.percent, 0), "used_gb": gb(mem.used), "total_gb": gb(mem.total)},
+        "disk": {"pct": round(disk.percent, 0), "used_gb": gb(disk.used), "total_gb": gb(disk.total), "free_gb": gb(disk.free)},
+        "temp": temp,
+        "throttled": throttled,
+        "uptime": fmt_uptime(time.time() - psutil.boot_time()),
+        "net": net,
+        "services": services,
+        "alerts": alerts,
+        "down": down,
+    }
+
+
+def stats() -> dict:
+    with _cache_lock:
+        now = time.monotonic()
+        if _cache["data"] is not None and now - _cache["ts"] < CACHE_SECONDS:
+            return _cache["data"]
+        data = collect()
+        _cache.update(ts=now, data=data)
+        return data
+
+
+# --------------------------------------------------------------------------
+# Routes
+# --------------------------------------------------------------------------
+
+
+@app.route("/")
+def index():
+    return render_template("index.html", services=SERVICES, links=LINKS)
+
+
+@app.route("/api/stats")
+def api_stats():
+    return jsonify(stats())
+
+
+if __name__ == "__main__":
+    host = os.environ.get("DASH_HOST", "127.0.0.1")
+    port = int(os.environ.get("DASH_PORT", "8080"))
+    app.run(host=host, port=port, debug=False)

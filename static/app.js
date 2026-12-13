@@ -1,0 +1,110 @@
+const POLL_MS = 3000;
+
+const $ = (id) => document.getElementById(id);
+
+function setPill(el, state, label) {
+  el.textContent = label;
+  el.classList.remove("is-ok", "is-bad", "is-warn", "pill-muted");
+  if (state === "ok") el.classList.add("is-ok");
+  else if (state === "warn") el.classList.add("is-warn");
+  else if (state === "bad") el.classList.add("is-bad");
+  else el.classList.add("pill-muted");
+}
+
+function setValue(el, text, state) {
+  el.textContent = text;
+  el.classList.remove("is-ok", "is-bad", "is-warn");
+  if (state) el.classList.add(`is-${state}`);
+}
+
+function percentState(pct, warn = 80, bad = 90) {
+  if (pct >= bad) return "bad";
+  if (pct >= warn) return "warn";
+  return null;
+}
+
+function tempState(temp) {
+  if (temp === null || temp === undefined) return null;
+  if (temp >= 80) return "bad";
+  if (temp >= 70) return "warn";
+  return null;
+}
+
+function renderServices(services) {
+  for (const service of services) {
+    const el = document.querySelector(`[data-unit="${service.unit}"]`);
+    if (!el) continue;
+    const active = service.state === "active" || service.state === "activating";
+    setPill(el, active ? "ok" : service.state === "unknown" ? "muted" : "bad",
+      active ? "Online" : service.state === "unknown" ? "Unknown" : "Offline");
+  }
+}
+
+function renderAlerts(alerts) {
+  const list = $("alerts");
+  list.innerHTML = "";
+  if (!alerts || alerts.length === 0) {
+    const li = document.createElement("li");
+    li.className = "alert alert-dim";
+    li.textContent = "No alerts. Everything looks good.";
+    list.append(li);
+    return;
+  }
+  for (const alert of alerts) {
+    const li = document.createElement("li");
+    li.className = `alert alert-${alert.level}`;
+    const time = document.createElement("span");
+    time.className = "alert-time";
+    time.textContent = alert.time;
+    const msg = document.createElement("span");
+    msg.className = "alert-msg";
+    msg.textContent = alert.message;
+    li.append(time, msg);
+    list.append(li);
+  }
+}
+
+async function refresh() {
+  try {
+    const res = await fetch("/api/stats", { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+
+    $("host").textContent = data.host;
+    $("clock").textContent = data.time;
+
+    const overall = data.overall;
+    if (overall === "online") setPill($("overall"), "ok", "Online");
+    else if (overall === "degraded") setPill($("overall"), "warn", "Degraded");
+    else setPill($("overall"), "bad", "Offline");
+
+    setValue($("cpu"), `${data.cpu.pct}%`, percentState(data.cpu.pct, 80, 90));
+    $("cpu-sub").textContent = `${data.cpu.cores} cores${data.cpu.load !== null ? ` · load ${data.cpu.load}` : ""}`;
+
+    setValue($("ram"), `${data.mem.pct}%`, percentState(data.mem.pct, 85, 92));
+    $("ram-sub").textContent = `${data.mem.used_gb} of ${data.mem.total_gb} GB`;
+
+    setValue($("disk"), `${data.disk.pct}%`, percentState(data.disk.pct, 80, 90));
+    $("disk-sub").textContent = `${data.disk.free_gb} GB free of ${data.disk.total_gb} GB`;
+
+    setValue($("temp"), data.temp === null ? "n/a" : `${data.temp.toFixed(1)}°C`, tempState(data.temp));
+    $("temp-sub").textContent = data.throttled ? `Power ${data.throttled}` : "No power data";
+
+    setValue($("uptime"), data.uptime, null);
+    $("uptime-sub").textContent = "Since last boot";
+
+    setValue($("net"), data.net.online ? "Connected" : "Offline", data.net.online ? "ok" : "bad");
+    $("net-sub").textContent = data.net.online
+      ? `${data.net.ip ?? "no IP"} · ${data.net.ms} ms`
+      : "No answer from 1.1.1.1";
+
+    renderServices(data.services);
+    renderAlerts(data.alerts);
+  } catch (err) {
+    setPill($("overall"), "bad", "No data");
+    $("net").textContent = "Offline";
+  }
+}
+
+refresh();
+setInterval(refresh, POLL_MS);

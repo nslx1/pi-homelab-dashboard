@@ -1,0 +1,52 @@
+# Pi Homelab Dashboard
+
+Small Flask dashboard for a Raspberry Pi. It shows CPU, RAM, storage,
+temperature, uptime, network, service status, recent alerts and quick links.
+
+Tested on Raspberry Pi OS. Works on any Linux with `psutil`.
+
+## Install on the Pi
+
+```bash
+sudo apt install -y python3-venv git
+cd ~
+git clone https://github.com/nslx1/pi-homelab-dashboard.git
+cd pi-homelab-dashboard
+python3 -m venv venv
+./venv/bin/pip install -r requirements.txt
+```
+
+Try it first:
+
+```bash
+DASH_HOST=0.0.0.0 ./venv/bin/python app.py
+```
+
+Open `http://<pi-ip>:8080`.
+
+## Run it at boot
+
+```bash
+sudo cp pi-dashboard.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now pi-dashboard
+systemctl status pi-dashboard --no-pager
+```
+
+Change the user and the folder in `pi-dashboard.service` if yours differ.
+Check the log with `journalctl -u pi-dashboard -n 30 --no-pager`.
+
+## Change the settings
+
+Edit the top of `app.py`:
+
+- `SERVICES` — systemd unit names. A wrong name shows as offline.
+- `LINKS` — the shortcuts at the bottom of the page.
+- `THRESHOLDS` — when an alert is raised.
+
+## Notes
+
+- The page refreshes every 3 seconds from `/api/stats`.
+- The built-in Flask server is enough for one viewer on your LAN.
+  Do not open the port to the internet. Use Tailscale.
+- Alerts stay in memory only. A restart clears them.

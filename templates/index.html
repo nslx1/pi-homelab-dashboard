@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Homelab Control</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main class="panel">
+    <header class="panel-head">
+      <div>
+        <h1>Homelab Control</h1>
+        <p class="host"><span id="host">zero2w</span> · <span id="clock">--:--:--</span></p>
+      </div>
+      <span class="pill pill-lg" id="overall">Connecting</span>
+    </header>
+
+    <section class="grid">
+      <div class="metric">
+        <div class="label">CPU</div>
+        <div class="value" id="cpu">–</div>
+        <div class="sub" id="cpu-sub"></div>
+      </div>
+      <div class="metric">
+        <div class="label">RAM</div>
+        <div class="value" id="ram">–</div>
+        <div class="sub" id="ram-sub"></div>
+      </div>
+      <div class="metric">
+        <div class="label">Storage</div>
+        <div class="value" id="disk">–</div>
+        <div class="sub" id="disk-sub"></div>
+      </div>
+      <div class="metric">
+        <div class="label">Temperature</div>
+        <div class="value" id="temp">–</div>
+        <div class="sub" id="temp-sub"></div>
+      </div>
+      <div class="metric">
+        <div class="label">Uptime</div>
+        <div class="value" id="uptime">–</div>
+        <div class="sub" id="uptime-sub"></div>
+      </div>
+      <div class="metric">
+        <div class="label">Network</div>
+        <div class="value" id="net">–</div>
+        <div class="sub" id="net-sub"></div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>Services</h2>
+      <ul class="rows" id="services">
+        {% for service in services %}
+        <li class="row">
+          <span class="row-name">{{ service.label }}</span>
+          <span class="pill pill-muted" data-unit="{{ service.unit }}">Checking</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="block">
+      <h2>Recent alerts</h2>
+      <ul class="alerts" id="alerts">
+        <li class="alert alert-dim">No alerts yet.</li>
+      </ul>
+    </section>
+
+    <section class="block">
+      <h2>Links</h2>
+      <div class="links">
+        {% for link in links %}
+        <a class="link" href="{{ link.url }}" target="_blank" rel="noreferrer">
+          <span class="link-label">{{ link.label }}</span>
+          <span class="link-note">{{ link.note }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
+  </main>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
