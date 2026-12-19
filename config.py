@@ -12,12 +12,13 @@ Edit this file, then restart the service:
 # Use a name that exists on your Pi:  systemctl list-units --type=service
 # A name that does not exist shows as "Not installed" and does not count
 # towards the pill at the top right.
+# Add "user": True for a per-user service (systemctl --user).
 
 SERVICES = [
     {"label": "Pi-hole", "unit": "pihole-FTL"},
     {"label": "Tailscale", "unit": "tailscaled"},
     {"label": "log2ram", "unit": "log2ram"},
-    {"label": "Discord Bot", "unit": "mybot"},
+    {"label": "Imposter Bot", "unit": "imposter-bot"},
 ]
 
 # --------------------------------------------------------------------------

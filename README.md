@@ -47,7 +47,8 @@ sudo systemctl restart pi-dashboard
 ```
 
 - `SERVICES` — the rows under *Services*. Use real systemd unit names
-  (`systemctl list-units --type=service`).
+  (`systemctl list-units --type=service`). Add `"user": True` for a per-user
+  service that runs under `systemctl --user`.
 - `LINKS` — the buttons at the bottom of the page.
 - `THRESHOLDS` — the limits that raise an alert.
 

@@ -25,11 +25,13 @@ app = Flask(__name__)
 # Settings you may want to change
 # --------------------------------------------------------------------------
 
+# Add "user": True to an entry to read it from `systemctl --user` instead of
+# the system-wide `systemctl`.
 DEFAULT_SERVICES = [
     {"label": "Pi-hole", "unit": "pihole-FTL"},
     {"label": "Tailscale", "unit": "tailscaled"},
     {"label": "log2ram", "unit": "log2ram"},
-    {"label": "Discord Bot", "unit": "mybot"},
+    {"label": "Imposter Bot", "unit": "imposter-bot"},
 ]
 
 DEFAULT_LINKS = [
@@ -123,20 +125,29 @@ def read_throttled() -> str | None:
         return None
 
 
-def read_service(unit: str) -> dict:
+def read_service(unit: str, user: bool = False) -> dict:
     """Return the systemd load state and active state of a unit.
 
     LoadState is 'loaded' for a unit that exists and 'not-found' for a name
-    that is not installed on this machine.
+    that is not installed on this machine. With user=True, read the unit from
+    the dashboard user's own systemd manager (`systemctl --user`).
     """
     if not shutil.which("systemctl"):
         return {"load": None, "active": "unknown"}
+    cmd = ["systemctl"]
+    env = None
+    if user:
+        cmd.append("--user")
+        env = os.environ.copy()
+        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    cmd += ["show", "-p", "LoadState", "-p", "ActiveState", "--no-pager", unit]
     try:
         out = subprocess.run(
-            ["systemctl", "show", "-p", "LoadState", "-p", "ActiveState", "--no-pager", unit],
+            cmd,
             capture_output=True,
             text=True,
             timeout=2,
+            env=env,
         )
     except (OSError, subprocess.SubprocessError):
         return {"load": None, "active": "unknown"}
@@ -220,12 +231,15 @@ def collect() -> dict:
     net = read_network()
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        jobs = {entry["unit"]: pool.submit(read_service, entry["unit"]) for entry in SERVICES}
-        unit_info = {unit: job.result() for unit, job in jobs.items()}
+        jobs = {
+            index: pool.submit(read_service, entry["unit"], entry.get("user", False))
+            for index, entry in enumerate(SERVICES)
+        }
+        unit_info = {index: job.result() for index, job in jobs.items()}
 
     services = []
-    for entry in SERVICES:
-        info = unit_info[entry["unit"]]
+    for index, entry in enumerate(SERVICES):
+        info = unit_info[index]
         state = "not-installed" if info["load"] == "not-found" else info["active"]
         services.append({"label": entry["label"], "unit": entry["unit"], "state": state})
 
@@ -261,8 +275,9 @@ def collect() -> dict:
     else:
         checks["power"] = (False, "ok", "Power is stable")
 
-    for entry in services:
-        key = f"svc:{entry['unit']}"
+    for index, entry in enumerate(services):
+        source = SERVICES[index]
+        key = f"svc:{'user:' if source.get('user') else ''}{entry['unit']}"
         if entry["state"] == "not-installed":
             checks[key] = (False, "ok", f"{entry['label']} is not installed")
         elif entry["state"] in ("inactive", "failed", "deactivating", "dead"):
