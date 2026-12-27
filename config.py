@@ -78,3 +78,23 @@ ACCOUNTS = {
 }
 
 PANEL_PASSWORD = ""
+
+# --------------------------------------------------------------------------
+# Alerts to Discord (optional)
+# --------------------------------------------------------------------------
+# Make a webhook in your Discord server (channel settings, Integrations,
+# Webhooks, New Webhook) and paste the URL here. The dashboard then sends a
+# message when a service on the Pi fails, when the PC agent is not answering,
+# or when a Minecraft server stops on its own. Leave empty to turn it off.
+
+DISCORD_WEBHOOK = ""
+
+# --------------------------------------------------------------------------
+# Pi-hole stats (optional)
+# --------------------------------------------------------------------------
+# PIHOLE_PASSWORD is your Pi-hole web password (or an app password from the
+# Pi-hole settings page). With it the dashboard shows the query count and the
+# blocked count. Leave empty to hide the numbers.
+
+PIHOLE_URL = "http://127.0.0.1"
+PIHOLE_PASSWORD = ""

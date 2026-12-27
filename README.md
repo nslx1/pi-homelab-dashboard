@@ -55,6 +55,9 @@ sudo systemctl restart pi-dashboard
 - `THRESHOLDS` — the limits that raise an alert.
 - `MINECRAFT` — the Minecraft panel (see below). Servers themselves are
   added on the panel, not in this file.
+- `DISCORD_WEBHOOK` — optional. A Discord webhook URL for alert messages.
+- `PIHOLE_URL` and `PIHOLE_PASSWORD` — optional. Pi-hole stats on the
+  dashboard. Use the Pi-hole web password or an app password.
 - `ACCOUNTS` — logins and what each one may do:
 
   ```python
@@ -127,8 +130,11 @@ the console fills with the server output. The pill says **Starting**, then
 - Show the last error when a start fails.
 - Track more than one server at once. Each server has its own tab with its own
   state, controls and console.
+- Show live RAM and CPU use of the running server.
 - Admin only: add a server with a .jar or .bat file, upload a new .jar or
   .bat to the selected server, and remove a server from the panel.
+- Admin only: change the server name, memory, start file, command, port and
+  start rules. Delete a .jar or .bat in the server folder. Back up the world.
 
 A `starter` account sees the same page without Stop, the quick buttons, the
 command box and the admin sections. It can switch tabs and start or restart
@@ -167,6 +173,80 @@ rights, so only give admin accounts to people you trust.
 
 Check: add a second server with a jar, press Start on its tab, and the
 console fills with output. The dashboard shows two rows, one per server.
+
+### Server settings, files and backups (admin)
+
+- **Server settings** changes the name, start file, start command, memory,
+  port and the start rules of the selected server. A start command replaces
+  the start file. Clear the command to use the start file again. The port is
+  written to `server.properties` (do this while the server is stopped) and
+  needs a restart to take effect.
+- **Files for <server>** lists the .jar and .bat files in the folder. Delete
+  removes a file from the PC. The current start file cannot be deleted;
+  pick a different start file first.
+- **Backups**: *Back up world now* saves the world, then zips the world
+  folders (`<level>`, `<level>_nether`, `<level>_the_end`) into
+  `mc-agent/backups/<id>/` on the PC. The newest 5 zips stay. The server can
+  keep running. A big world takes a while; the list shows the new zip when
+  it is done.
+- **Live stats**: RAM and CPU come from the server process and its child
+  processes on the PC. The first CPU value shows after the second refresh.
+  A .bat file that starts Java is included because the agent sums the whole
+  process tree.
+
+### Start servers when the PC starts
+
+Windows task scheduler runs the agent at logon by default. To run it at boot:
+
+```bat
+schtasks /Create /TN mc-agent /TR "C:\Python315\pythonw.exe C:\mc-agent\agent.py" /SC ONSTART /RU SYSTEM /RL HIGHEST /F
+```
+
+Run that in an administrator command prompt on the PC. `java` must be in the
+machine PATH. Then set the two start rules per server under **Server
+settings**: *start when the PC starts* and *start again if it crashes* (up to
+3 tries in a row, 5 seconds apart).
+
+### Alerts to Discord
+
+Set `DISCORD_WEBHOOK` in `config.py` to a webhook from your Discord server
+(channel settings, Integrations, Webhooks, New Webhook). The dashboard sends
+a message for:
+
+- a problem on the Pi (CPU, RAM, storage, temperature, power, network, a
+  service down) and when it clears,
+- the PC agent not answering, and when it is back,
+- a Minecraft server that stops on its own (a Stop or Restart from the panel
+  is not reported).
+
+A background task checks every 30 seconds, so messages arrive without opening
+the page. The same text is not sent again within 5 minutes.
+
+### Restart a service from the dashboard (admin)
+
+Each row under **Services** has a *Restart* button for the admin. The
+dashboard calls `sudo -n /usr/bin/systemctl restart <unit>`, so the Pi needs
+one sudo rule. On the Pi:
+
+```bash
+sudo visudo -f /etc/sudoers.d/pi-dashboard
+```
+
+Add this line (one per unit in `SERVICES`):
+
+```
+pizero2w ALL=(root) NOPASSWD: /usr/bin/systemctl restart pihole-FTL, /usr/bin/systemctl restart tailscaled, /usr/bin/systemctl restart log2ram, /usr/bin/systemctl restart imposter-bot
+```
+
+Only units that are in `SERVICES` can be restarted. Services with
+`"user": True` use `systemctl --user` and need no sudo.
+
+### Pi-hole stats
+
+Set `PIHOLE_PASSWORD` in `config.py` to see the 24 hour query count, the
+blocked count and the active clients. Make an app password on the Pi-hole
+settings page if you do not want to store the web password. Without the
+password the Pi-hole section shows a short note.
 
 ### Make the panel public (any browser, any network)
 
@@ -225,10 +305,18 @@ panel to `--https=8443`.
   publish it.
 - To let friends join from outside, use playit.gg or port forwarding on the
   PC. This panel does not do that.
+- Backups stay on the PC in `mc-agent/backups/<id>/`. Only the newest 5
+  zips are kept (`keep_backups` in the agent `config.json`). They are not
+  copied to the Pi.
+- There is no restore button. To restore, stop the server, unzip a backup
+  over the world folder on the PC, and start the server.
 
 ## Notes
 
-- The page refreshes every 3 seconds from `/api/stats`.
+- The page refreshes every 3 seconds from `/api/stats`. The monitor task
+  checks alerts and the Minecraft agent every 30 seconds in the background.
+- The Pi only hosts the page. The agent on the PC runs the servers, saves
+  the files and makes the backups.
 - The built-in Flask server is enough for one viewer on your LAN.
   Do not open the port to the internet. Use Tailscale.
 - Alerts stay in memory only. A restart clears them.

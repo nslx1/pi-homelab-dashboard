@@ -14,6 +14,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import threading
 import time
@@ -103,6 +104,27 @@ def load_config() -> tuple[list, list, dict, dict, dict]:
 SERVICES, LINKS, THRESHOLDS, MINECRAFT, ACCOUNTS = load_config()
 
 
+def load_extras() -> dict:
+    """Optional settings: Discord alerts and Pi-hole stats."""
+    try:
+        import config as user_config
+    except ImportError:
+        user_config = None
+    return {
+        "discord_webhook": str(getattr(user_config, "DISCORD_WEBHOOK", "") or ""),
+        "pihole_url": str(getattr(user_config, "PIHOLE_URL", "http://127.0.0.1") or ""),
+        "pihole_password": str(getattr(user_config, "PIHOLE_PASSWORD", "") or ""),
+    }
+
+
+EXTRAS = load_extras()
+DISCORD_WEBHOOK = EXTRAS["discord_webhook"]
+PIHOLE_URL = EXTRAS["pihole_url"]
+PIHOLE_PASSWORD = EXTRAS["pihole_password"]
+NOTIFY_GAP = 300.0  # do not send the same alert text again within 5 minutes
+MONITOR_EVERY = float(os.environ.get("DASH_MONITOR_EVERY", "30"))
+
+
 def load_secret_key() -> str:
     """Keep one random key on disk so logins survive a restart."""
     env_key = os.environ.get("DASH_SECRET", "")
@@ -136,6 +158,13 @@ CACHE_SECONDS = 2.0
 _cache = {"ts": 0.0, "data": None}
 _cache_lock = threading.Lock()
 _mc_cache = {"ts": 0.0, "data": None}
+_pihole_cache = {"ts": 0.0, "data": None}
+_pending_notify: deque = deque(maxlen=200)
+_notify_last: dict[str, float] = {}
+_notify_lock = threading.Lock()
+_mc_watch: dict = {"agent": True, "servers": {}}
+_mc_stop_expected: set[str] = set()
+_monitor_started = False
 
 ALERT_HISTORY: deque = deque(maxlen=12)
 _alert_state: dict[str, bool] = {}
@@ -267,6 +296,162 @@ def local_ip() -> str | None:
 
 
 # --------------------------------------------------------------------------
+# Pi-hole stats, alert messages and the background monitor
+# --------------------------------------------------------------------------
+
+
+def pihole_stats() -> dict:
+    """Queries and blocked count from the Pi-hole API. Cached for 60 seconds."""
+    now = time.monotonic()
+    if _pihole_cache["data"] is not None and now - _pihole_cache["ts"] < 60.0:
+        return _pihole_cache["data"]
+    data: dict = {"configured": bool(PIHOLE_PASSWORD), "ok": False, "message": ""}
+    if not data["configured"]:
+        data["message"] = "Set PIHOLE_PASSWORD in config.py to see Pi-hole stats."
+    elif PIHOLE_URL:
+        base = PIHOLE_URL.rstrip("/")
+        insecure = ssl._create_unverified_context()
+        try:
+            auth_req = urllib.request.Request(
+                base + "/api/auth",
+                data=json.dumps({"password": PIHOLE_PASSWORD}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(auth_req, timeout=2.5, context=insecure) as resp:
+                auth = json.loads(resp.read().decode("utf-8"))
+            sid = auth.get("session", {}).get("sid")
+            if not sid:
+                data["message"] = "Pi-hole refused the password. Check PIHOLE_PASSWORD."
+            else:
+                summary_req = urllib.request.Request(
+                    base + "/api/stats/summary", headers={"X-FTL-SID": sid, "Accept": "application/json"}
+                )
+                with urllib.request.urlopen(summary_req, timeout=2.5, context=insecure) as resp:
+                    summary = json.loads(resp.read().decode("utf-8"))
+                queries = summary.get("queries", {})
+                data.update(
+                    {
+                        "ok": True,
+                        "total": queries.get("total"),
+                        "blocked": queries.get("blocked"),
+                        "percent_blocked": queries.get("percent_blocked"),
+                        "clients": summary.get("clients", {}).get("active"),
+                    }
+                )
+        except urllib.error.HTTPError as err:
+            if err.code in (401, 403):
+                data["message"] = "Pi-hole refused the password. Check PIHOLE_PASSWORD."
+            else:
+                data["message"] = f"Pi-hole API returned HTTP {err.code}."
+        except (urllib.error.URLError, OSError, ValueError) as err:
+            data["message"] = f"Cannot reach Pi-hole: {err}"
+    _pihole_cache.update(ts=now, data=data)
+    return data
+
+
+def send_notification(text: str) -> bool:
+    """Send one message to the Discord webhook, if it is set."""
+    if not DISCORD_WEBHOOK:
+        return False
+    payload = json.dumps({"content": str(text)[:1900], "allowed_mentions": {"parse": []}}).encode("utf-8")
+    req = urllib.request.Request(DISCORD_WEBHOOK, data=payload, method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("User-Agent", "pi-dashboard/1.0")
+    try:
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            return 200 <= resp.status < 300
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+
+
+def notify_now(level: str, message: str, key: str = "") -> None:
+    """Send an alert message, but not the same kind of alert again within NOTIFY_GAP."""
+    if not DISCORD_WEBHOOK:
+        return
+    key = f"{level}:{key or message}"
+    now = time.monotonic()
+    with _notify_lock:
+        if now - _notify_last.get(key, -1e9) < NOTIFY_GAP:
+            return
+        _notify_last[key] = now
+    icon = "[!]" if level in ("warn", "crit") else "[OK]"
+    send_notification(f"{icon} {MINECRAFT.get('name', 'Homelab')}: {message}")
+
+
+def drain_alerts() -> None:
+    while True:
+        try:
+            item = _pending_notify.popleft()
+        except IndexError:
+            return
+        notify_now(item.get("level", "warn"), item.get("message", ""), str(item.get("key", "")))
+
+
+def mc_watch() -> None:
+    """Watch the PC agent and the servers. Send a message when something stops."""
+    if not mc_configured():
+        return
+    name = MINECRAFT.get("name", "the PC")
+    result = mc_request("/servers", timeout=3)
+    if not result["ok"]:
+        if _mc_watch["agent"]:
+            _mc_watch["agent"] = False
+            notify_now("crit", f"Cannot reach the Minecraft agent on {name}.", "mc:agent-down")
+        return
+    if not _mc_watch["agent"]:
+        _mc_watch["agent"] = True
+        notify_now("ok", f"The Minecraft agent on {name} is back.", "mc:agent-up")
+    for item in result["data"].get("servers", []):
+        server_id = str(item.get("id") or "")
+        state = str(item.get("state") or "offline")
+        server_name = item.get("name") or server_id
+        last_error = str(item.get("last_error") or "")
+        before = _mc_watch["servers"].get(server_id) or {}
+        before_state = before.get("state")
+        before_error = before.get("error", "")
+        planned = server_id in _mc_stop_expected
+        down = state == "offline"
+        if down and planned:
+            _mc_stop_expected.discard(server_id)
+        elif down and (
+            before_state in ("online", "starting")
+            or (last_error and last_error != before_error and before_state is not None)
+        ):
+            # It went down without a Stop from the panel. The error check also
+            # catches a crash that happened between two monitor checks.
+            text = f"Minecraft server {server_name} stopped on its own."
+            if last_error:
+                text += f" {last_error}"
+            notify_now("crit", text, f"mc:stop:{server_id}")
+        if state in ("online", "starting"):
+            _mc_stop_expected.discard(server_id)
+        _mc_watch["servers"][server_id] = {"state": state, "error": last_error}
+
+
+def monitor_loop() -> None:
+    while True:
+        try:
+            collect()  # keeps alerts fresh even when nobody has the page open
+        except Exception:  # noqa: BLE001 - the monitor must keep running
+            pass
+        drain_alerts()
+        try:
+            mc_watch()
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(MONITOR_EVERY)
+
+
+def start_monitor() -> None:
+    global _monitor_started
+    if _monitor_started or os.environ.get("DASH_MONITOR", "1") == "0":
+        return
+    _monitor_started = True
+    threading.Thread(target=monitor_loop, daemon=True, name="dashboard-monitor").start()
+
+
+# --------------------------------------------------------------------------
 # Alerts
 # --------------------------------------------------------------------------
 
@@ -282,10 +467,12 @@ def update_alerts(checks: dict[str, tuple[bool, str, str]]) -> list[dict]:
             ALERT_HISTORY.append(
                 {"time": datetime.now().strftime("%H:%M"), "level": level, "message": message}
             )
+            _pending_notify.append({"key": key, "level": level, "message": message})
         elif not is_problem and was:
             ALERT_HISTORY.append(
                 {"time": datetime.now().strftime("%H:%M"), "level": "ok", "message": f"Cleared: {message}"}
             )
+            _pending_notify.append({"key": key, "level": "ok", "message": f"Cleared: {message}"})
         _alert_state[key] = is_problem
     return list(reversed(ALERT_HISTORY))[:8]
 
@@ -387,6 +574,7 @@ def collect() -> dict:
         "alerts": alerts,
         "down": down,
         "minecraft": mc_summary(),
+        "pihole": pihole_stats(),
     }
 
 
@@ -598,8 +786,37 @@ def logout():
 def index():
     if not is_admin():
         return redirect(url_for("minecraft"))
-    return render_template("index.html", services=SERVICES, links=LINKS, signed_in=bool(ACCOUNTS), user=current_user() or "")
+    return render_template("index.html", services=SERVICES, links=LINKS, signed_in=bool(ACCOUNTS), user=current_user() or "", admin=is_admin())
 
+
+@app.route("/api/services/<unit>/restart", methods=["POST"])
+def api_service_restart(unit: str):
+    """Restart one of the services in SERVICES. Admin only."""
+    if not is_admin():
+        return jsonify({"ok": False, "message": "Not allowed for your account."}), 403
+    if not panel_from_page():
+        return jsonify({"ok": False, "message": "Request rejected. Use the button on the dashboard."}), 403
+    entry = next((item for item in SERVICES if item.get("unit") == unit), None)
+    if not entry:
+        return jsonify({"ok": False, "message": "Unknown service."}), 404
+    if entry.get("user"):
+        command = ["systemctl", "--user", "restart", unit]
+    else:
+        command = ["sudo", "-n", "/usr/bin/systemctl", "restart", unit]
+    try:
+        out = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as err:
+        return jsonify({"ok": False, "message": f"Cannot restart {entry['label']}: {err}"})
+    if out.returncode != 0:
+        lines = (out.stderr or out.stdout or "").strip().splitlines()
+        message = lines[-1] if lines else f"exit code {out.returncode}"
+        if "password is required" in message or "terminal is required" in message:
+            message = "The Pi does not allow the dashboard to restart services yet. See the README for the sudo rule."
+        return jsonify({"ok": False, "message": f"Cannot restart {entry['label']}: {message}"})
+    time.sleep(1.5)
+    _cache.update(ts=0.0, data=None)
+    info = read_service(unit, entry.get("user", False))
+    return jsonify({"ok": True, "message": f"Restarted {entry['label']}.", "state": info.get("active", "unknown")})
 
 @app.route("/api/stats")
 def api_stats():
@@ -632,22 +849,26 @@ def minecraft_status():
 
 
 PANEL_HEADER = "X-Requested-With"
-PANEL_HEADER_VALUE = "minecraft-panel"
+PANEL_HEADER_OK = ("minecraft-panel", "homelab-panel")
 
 
-def mc_from_panel() -> bool:
+def panel_from_page() -> bool:
     """Reject action POSTs that a browser sends from another web page.
 
     The panel's JavaScript adds a custom header. A page on another site cannot
     add that header without a CORS preflight, which this app does not allow.
     When the browser sends an Origin header, it must also match our own host.
     """
-    if request.headers.get(PANEL_HEADER) != PANEL_HEADER_VALUE:
+    if request.headers.get(PANEL_HEADER) not in PANEL_HEADER_OK:
         return False
     origin = request.headers.get("Origin")
     if origin and origin not in (f"http://{request.host}", f"https://{request.host}"):
         return False
     return True
+
+
+def mc_from_panel() -> bool:
+    return panel_from_page()
 
 
 def mc_clear_caches() -> None:
@@ -690,13 +911,17 @@ def mc_run_action(server_id: str, action: str):
         return jsonify({"ok": False, "message": result.get("message", "The agent is not reachable.")}), code
     data = result["data"]
     ok = bool(data.get("ok", True))
+    if ok and action in ("stop", "restart"):
+        _mc_stop_expected.add(server_id)  # a planned stop: do not alert
+    elif action == "start":
+        _mc_stop_expected.discard(server_id)
     mc_clear_caches()
     return jsonify({"ok": ok, "message": data.get("message", ""), "state": data.get("state", "")}), (200 if ok else 409)
 
 
 @app.route("/minecraft/api/servers/<server_id>/<action>", methods=["POST"])
 def minecraft_server_action(server_id: str, action: str):
-    if action not in ("start", "stop", "restart", "command"):
+    if action not in ("start", "stop", "restart", "command", "backup"):
         return jsonify({"ok": False, "message": "Unknown action."}), 404
     if not mc_from_panel():
         return jsonify({"ok": False, "message": "Request rejected. Use the buttons on the Minecraft panel."}), 403
@@ -800,7 +1025,48 @@ def minecraft_remove_server(server_id: str):
         code = 409 if result.get("status") == 409 else 502
         return jsonify({"ok": False, "message": result.get("message", "The agent is not reachable.")}), code
     mc_clear_caches()
+    _mc_stop_expected.discard(server_id)
     return jsonify({"ok": True, "message": result["data"].get("message", "Server removed.")})
+
+
+@app.route("/minecraft/api/servers/<server_id>/settings", methods=["POST"])
+def minecraft_server_settings(server_id: str):
+    blocked = mc_admin_guard()
+    if blocked:
+        return blocked
+    if not mc_sid_ok(server_id):
+        return jsonify({"ok": False, "message": "Unknown server."}), 404
+    body = request.get_json(silent=True) or {}
+    allowed = ("name", "memory_gb", "port", "command", "file", "autostart", "auto_restart")
+    payload = {key: body[key] for key in allowed if key in body}
+    if not payload:
+        return jsonify({"ok": False, "message": "Nothing to change."}), 400
+    result = mc_request(f"/servers/{server_id}/settings", payload=payload, timeout=10)
+    if not result["ok"]:
+        code = 409 if result.get("status") == 409 else 502
+        return jsonify({"ok": False, "message": result.get("message", "The agent is not reachable.")}), code
+    data = result["data"]
+    ok = bool(data.get("ok", True))
+    mc_clear_caches()
+    return jsonify({"ok": ok, "message": data.get("message", "")}), (200 if ok else 409)
+
+
+@app.route("/minecraft/api/servers/<server_id>/delete_file", methods=["POST"])
+def minecraft_delete_file(server_id: str):
+    blocked = mc_admin_guard()
+    if blocked:
+        return blocked
+    if not mc_sid_ok(server_id):
+        return jsonify({"ok": False, "message": "Unknown server."}), 404
+    body = request.get_json(silent=True) or {}
+    result = mc_request(f"/servers/{server_id}/delete_file", payload={"name": str(body.get("name") or "")}, timeout=10)
+    if not result["ok"]:
+        code = 409 if result.get("status") == 409 else 502
+        return jsonify({"ok": False, "message": result.get("message", "The agent is not reachable.")}), code
+    data = result["data"]
+    ok = bool(data.get("ok", True))
+    mc_clear_caches()
+    return jsonify({"ok": ok, "message": data.get("message", "")}), (200 if ok else 409)
 
 
 @app.errorhandler(413)
@@ -809,6 +1075,7 @@ def too_large(_err):
 
 
 if __name__ == "__main__":
+    start_monitor()
     host = os.environ.get("DASH_HOST", "127.0.0.1")
     port = int(os.environ.get("DASH_PORT", "8080"))
     app.run(host=host, port=port, debug=False)

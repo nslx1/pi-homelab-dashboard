@@ -486,6 +486,85 @@ a.pill {
   margin-top: 10px;
 }
 
+.bar {
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  width: 0;
+  background: var(--green);
+  transition: width 0.15s ease;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.check-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--green);
+}
+
+.file-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.file-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.file-list li:first-child {
+  border-top: none;
+}
+
+.file-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-meta {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--dimmer);
+}
+
+.file-empty {
+  color: var(--dimmer);
+}
+
+.row-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.svc-restart {
+  padding: 5px 10px;
+  font-size: 12.5px;
+}
+
+select.input {
+  appearance: auto;
+}
+
 /* login page */
 .auth-body {
   min-height: 100vh;

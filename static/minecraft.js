@@ -14,6 +14,8 @@ const MC_STATES = {
 
 let mcServers = [];
 let mcCurrent = "";
+let mcSettingsFor = "";
+let mcBackupWas = false;
 
 function mcPill(el, cls, label) {
   el.textContent = label;
@@ -57,9 +59,13 @@ function mcSetUrlServer(id) {
 function mcSelect(id) {
   if (id === mcCurrent) return;
   mcCurrent = id;
+  mcSettingsFor = "";
+  mcBackupWas = false;
   mcSetUrlServer(id);
   mcMessage("");
   mcSetText("file-message", "");
+  mcSetText("settings-message", "");
+  mcSetText("backup-message", "");
   mc$("mc-console").textContent = "Loading console…";
   refreshMcStatus();
   refreshMcLogs();
@@ -112,16 +118,144 @@ function mcShowEmpty(data, configured, agentOff) {
       ? MC_STATES["agent-offline"]
       : MC_STATES.empty;
   mcPill(mc$("mc-state"), cls, label);
-  mc$("mc-players").textContent = "–";
+  for (const id of ["mc-players", "mc-uptime", "mc-ram", "mc-cpu"]) mc$(id).textContent = "–";
   mc$("mc-player-names").textContent = "\u00a0";
-  mc$("mc-uptime").textContent = "–";
   mc$("mc-since").textContent = agentOff ? "Agent not answering" : "\u00a0";
+  mc$("mc-ram-sub").textContent = "\u00a0";
+  mc$("mc-cpu-sub").textContent = "\u00a0";
   mc$("mc-about").textContent = "\u00a0";
   mc$("mc-file").textContent = "\u00a0";
   if (agentOff) mcMessage(data.message || "The agent on the PC is not answering.");
   mcButtons("no-server", null);
   const fileBlock = mc$("mc-file-block");
   if (fileBlock) fileBlock.hidden = true;
+  const backupBlock = mc$("backup-block");
+  if (backupBlock) backupBlock.hidden = true;
+  const settingsFold = mc$("settings-fold");
+  if (settingsFold) settingsFold.closest("section").hidden = true;
+}
+
+/* ---------- live stats, settings, files, backups (admin parts) ---------- */
+
+function mcRenderStats(server) {
+  const stats = server.stats || null;
+  if (!stats) {
+    mc$("mc-ram").textContent = "–";
+    mc$("mc-ram-sub").textContent = "\u00a0";
+    mc$("mc-cpu").textContent = "–";
+    mc$("mc-cpu-sub").textContent = "\u00a0";
+    return;
+  }
+  const ram = stats.ram_mb >= 1024 ? `${(stats.ram_mb / 1024).toFixed(2)} GB` : `${Math.round(stats.ram_mb)} MB`;
+  mc$("mc-ram").textContent = ram;
+  mc$("mc-ram-sub").textContent = `${stats.processes || 1} ${stats.processes === 1 ? "process" : "processes"}`;
+  const cpu = stats.cpu_pct;
+  mc$("mc-cpu").textContent = cpu === null || cpu === undefined ? "–" : `${cpu}%`;
+  mc$("mc-cpu-sub").textContent = cpu === null || cpu === undefined ? "waiting for a sample" : "of the PC";
+}
+
+function mcFillSettings(server) {
+  if (!server || !mc$("settings-form")) return;
+  mc$("set-name").value = server.name || "";
+  mc$("set-memory").value = server.memory_gb ?? 2;
+  mc$("set-port").value = server.port ?? "";
+  mc$("set-command").value = server.custom_command || "";
+  mc$("set-autostart").checked = !!server.autostart;
+  mc$("set-autorestart").checked = !!server.auto_restart;
+  const select = mc$("set-file");
+  select.innerHTML = "";
+  const files = (server.files || []).map((f) => f.name);
+  if (server.file && !files.includes(server.file)) files.unshift(server.file);
+  if (!server.file) {
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "(no start file)";
+    select.append(none);
+  }
+  for (const name of files) {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name + (name === server.file ? " (start file)" : "");
+    select.append(opt);
+  }
+  select.value = server.file || "";
+  mcSettingsFor = server.id;
+}
+
+function mcRenderFiles(server) {
+  const list = mc$("file-list");
+  if (!list) return;
+  list.innerHTML = "";
+  const files = server.files || [];
+  if (!files.length) {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    span.className = "file-name file-empty";
+    span.textContent = "No .jar or .bat files in the folder yet.";
+    li.append(span);
+    list.append(li);
+    return;
+  }
+  for (const f of files) {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    span.className = "file-name";
+    span.textContent = f.name;
+    const meta = document.createElement("span");
+    meta.className = "file-meta";
+    meta.textContent = `${f.size_mb} MB${f.name === server.file ? " · start file" : ""}`;
+    span.append(meta);
+    li.append(span);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn btn-sm";
+    del.textContent = "Delete";
+    del.disabled = f.name === server.file;
+    if (f.name === server.file) del.title = "This is the start file. Pick a different start file first.";
+    del.addEventListener("click", () => mcDeleteFile(server.id, f.name));
+    li.append(del);
+    list.append(li);
+  }
+}
+
+function mcRenderBackups(server) {
+  const list = mc$("backup-list");
+  const btn = mc$("btn-backup");
+  if (!list || !btn) return;
+  const running = !!server.backup_running;
+  btn.disabled = running;
+  btn.textContent = running ? "Backing up…" : "Back up world now";
+  if (running) {
+    mcSetText("backup-message", "Backup in progress. You can keep using the panel.");
+  } else if (mcBackupWas) {
+    if (server.backup_error) mcSetText("backup-message", `Error: last backup failed: ${server.backup_error}`);
+    else if ((server.backups || []).length) mcSetText("backup-message", `Backup saved: ${server.backups[0].name}`);
+  }
+  if (!running && server.backup_error) mcSetText("backup-message", `Error: last backup failed: ${server.backup_error}`);
+  mcBackupWas = running;
+  list.innerHTML = "";
+  const backups = server.backups || [];
+  if (!backups.length) {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    span.className = "file-name file-empty";
+    span.textContent = "No backups yet.";
+    li.append(span);
+    list.append(li);
+    return;
+  }
+  for (const b of backups) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "file-name";
+    name.textContent = b.name;
+    const meta = document.createElement("span");
+    meta.className = "file-meta";
+    meta.textContent = `${b.size_mb} MB · ${new Date(b.time * 1000).toLocaleString()}`;
+    name.append(meta);
+    li.append(name);
+    list.append(li);
+  }
 }
 
 async function refreshMcStatus() {
@@ -150,6 +284,12 @@ async function refreshMcStatus() {
       mcShowEmpty(data, configured, agentOff);
       return;
     }
+    const fileBlock = mc$("mc-file-block");
+    if (fileBlock) fileBlock.hidden = false;
+    const backupBlock = mc$("backup-block");
+    if (backupBlock) backupBlock.hidden = false;
+    const settingsFold = mc$("settings-fold");
+    if (settingsFold) settingsFold.closest("section").hidden = false;
 
     const state = server.state in MC_STATES ? server.state : "agent-offline";
     const [cls, label] = MC_STATES[state];
@@ -175,6 +315,7 @@ async function refreshMcStatus() {
       mc$("mc-uptime").textContent = "–";
       mc$("mc-since").textContent = "\u00a0";
     }
+    mcRenderStats(server);
 
     const about = [];
     if (server.motd) about.push(`MOTD: ${server.motd}`);
@@ -185,12 +326,14 @@ async function refreshMcStatus() {
       ? `Start: ${server.command}`
       : "No start file yet. Upload a .jar or .bat file below.";
 
-    const fileBlock = mc$("mc-file-block");
-    if (fileBlock) {
-      fileBlock.hidden = false;
+    if (MC_ROLE === "admin") {
       mcSetText("mc-file-name", server.name);
       const busy = state === "online" || state === "starting" || state === "stopping";
       mc$("btn-remove").disabled = busy;
+      mcRenderFiles(server);
+      mcRenderBackups(server);
+      const fold = mc$("settings-fold");
+      if (fold && !fold.open && mcSettingsFor !== server.id) mcFillSettings(server);
     }
     if (state === "offline" && server.last_error) mcMessage(`Last error: ${server.last_error}`);
     mcButtons(state, server);
@@ -219,28 +362,83 @@ async function refreshMcLogs() {
   }
 }
 
+async function mcPost(url, payload) {
+  const headers = { "X-Requested-With": "minecraft-panel" };
+  if (payload !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: payload !== undefined ? JSON.stringify(payload) : undefined,
+  });
+  if (res.status === 401) {
+    window.location.href = "/login";
+    return { status: 401, data: {} };
+  }
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
 async function mcAction(action, body) {
   if (!mcCurrent) return;
+  let result;
   try {
-    const headers = { "X-Requested-With": "minecraft-panel" };
-    if (body) headers["Content-Type"] = "application/json";
-    const res = await fetch(`/minecraft/api/servers/${encodeURIComponent(mcCurrent)}/${action}`, {
-      method: "POST",
-      headers,
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (res.status === 401) {
-      window.location.href = "/login";
-      return;
-    }
-    const data = await res.json().catch(() => ({}));
-    if (data.ok) mcMessage(data.message || "");
-    else mcMessage(`Error: ${data.message || `HTTP ${res.status}`}`);
+    result = await mcPost(`/minecraft/api/servers/${encodeURIComponent(mcCurrent)}/${action}`, body);
   } catch (err) {
     mcMessage("Error: cannot reach the dashboard.");
+    return;
   }
+  const data = result.data || {};
+  if (data.ok) mcMessage(data.message || "");
+  else mcMessage(`Error: ${data.message || `HTTP ${result.status}`}`);
   refreshMcStatus();
   refreshMcLogs();
+}
+
+function mcProgress(id, percent) {
+  const bar = mc$(id);
+  if (!bar) return;
+  const fill = bar.querySelector(".bar-fill");
+  if (percent === null) {
+    bar.hidden = true;
+    if (fill) fill.style.width = "0%";
+    return;
+  }
+  bar.hidden = false;
+  if (fill) fill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+}
+
+function mcUpload(url, formData, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.setRequestHeader("X-Requested-With", "minecraft-panel");
+    xhr.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
+    });
+    xhr.addEventListener("load", () => {
+      let data = {};
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch (err) {
+        data = {};
+      }
+      resolve({ status: xhr.status, data });
+    });
+    xhr.addEventListener("error", () => reject(new Error("network")));
+    xhr.send(formData);
+  });
+}
+
+async function mcDeleteFile(serverId, name) {
+  if (!confirm(`Delete ${name} from the server folder on the PC?`)) return;
+  try {
+    const result = await mcPost(`/minecraft/api/servers/${encodeURIComponent(serverId)}/delete_file`, { name });
+    const data = result.data || {};
+    mcSetText("file-message", data.ok ? data.message || "Deleted." : `Error: ${data.message || `HTTP ${result.status}`}`);
+  } catch (err) {
+    mcSetText("file-message", "Error: cannot reach the dashboard.");
+  }
+  refreshMcStatus();
 }
 
 mc$("btn-start").addEventListener("click", () => mcAction("start"));
@@ -270,6 +468,58 @@ if (cmdForm) {
   });
 }
 
+const settingsFold = mc$("settings-fold");
+if (settingsFold) {
+  settingsFold.addEventListener("toggle", () => {
+    if (settingsFold.open) mcFillSettings(mcSelected());
+  });
+}
+
+const setFile = mc$("set-file");
+if (setFile) {
+  setFile.addEventListener("change", () => {
+    if (setFile.value) mc$("set-command").value = "";
+  });
+}
+
+const settingsForm = mc$("settings-form");
+if (settingsForm) {
+  settingsForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const server = mcSelected();
+    if (!server) return;
+    const payload = {
+      name: mc$("set-name").value.trim(),
+      command: mc$("set-command").value.trim(),
+      autostart: mc$("set-autostart").checked,
+      auto_restart: mc$("set-autorestart").checked,
+    };
+    const memory = Number(mc$("set-memory").value);
+    if (Number.isFinite(memory)) payload.memory_gb = memory;
+    const port = mc$("set-port").value.trim();
+    if (port) payload.port = Number(port);
+    const file = mc$("set-file").value;
+    if (file) payload.file = file;
+    const btn = mc$("btn-settings");
+    btn.disabled = true;
+    mcSetText("settings-message", "Saving…");
+    try {
+      const result = await mcPost(`/minecraft/api/servers/${encodeURIComponent(server.id)}/settings`, payload);
+      const data = result.data || {};
+      if (data.ok) {
+        mcSetText("settings-message", data.message || "Saved.");
+        mcSettingsFor = "";
+      } else {
+        mcSetText("settings-message", `Error: ${data.message || `HTTP ${result.status}`}`);
+      }
+    } catch (err) {
+      mcSetText("settings-message", "Error: cannot reach the dashboard.");
+    }
+    btn.disabled = false;
+    refreshMcStatus();
+  });
+}
+
 const fileForm = mc$("file-form");
 if (fileForm) {
   fileForm.addEventListener("submit", async (event) => {
@@ -285,26 +535,32 @@ if (fileForm) {
     const btn = mc$("btn-upload");
     btn.disabled = true;
     mcSetText("file-message", "Uploading…");
+    mcProgress("file-progress", 0);
     try {
-      const res = await fetch(`/minecraft/api/servers/${encodeURIComponent(mcCurrent)}/file`, {
-        method: "POST",
-        headers: { "X-Requested-With": "minecraft-panel" },
-        body: form,
-      });
-      if (res.status === 401) {
+      const result = await mcUpload(
+        `/minecraft/api/servers/${encodeURIComponent(mcCurrent)}/file`,
+        form,
+        (pct) => {
+          mcProgress("file-progress", pct);
+          mcSetText("file-message", `Uploading… ${pct}%`);
+        }
+      );
+      if (result.status === 401) {
         window.location.href = "/login";
         return;
       }
-      const data = await res.json().catch(() => ({}));
+      const data = result.data || {};
       if (data.ok) {
         mcSetText("file-message", data.message || "File saved.");
         input.value = "";
+        mcSettingsFor = "";
       } else {
-        mcSetText("file-message", `Error: ${data.message || `HTTP ${res.status}`}`);
+        mcSetText("file-message", `Error: ${data.message || `HTTP ${result.status}`}`);
       }
     } catch (err) {
       mcSetText("file-message", "Error: cannot reach the dashboard.");
     }
+    mcProgress("file-progress", null);
     btn.disabled = false;
     refreshMcStatus();
   });
@@ -324,43 +580,68 @@ if (addForm) {
       if (!String(form.get(key) || "").trim()) form.delete(key);
     }
     const fileInput = mc$("add-file");
-    if (!fileInput.files || !fileInput.files.length) form.delete("file");
+    const hasFile = !!(fileInput.files && fileInput.files.length);
+    if (!hasFile) form.delete("file");
     const btn = mc$("btn-add");
     btn.disabled = true;
-    mcSetText("add-message", "Adding the server…");
+    mcSetText("add-message", hasFile ? "Adding the server and sending the file…" : "Adding the server…");
+    mcProgress("add-progress", hasFile ? 0 : null);
     try {
-      const res = await fetch("/minecraft/api/servers", {
-        method: "POST",
-        headers: { "X-Requested-With": "minecraft-panel" },
-        body: form,
+      const result = await mcUpload("/minecraft/api/servers", form, (pct) => {
+        if (hasFile) {
+          mcProgress("add-progress", pct);
+          mcSetText("add-message", `Sending the file… ${pct}%`);
+        }
       });
-      if (res.status === 401) {
+      if (result.status === 401) {
         window.location.href = "/login";
         return;
       }
-      const data = await res.json().catch(() => ({}));
+      const data = result.data || {};
       if (data.ok) {
         mcSetText("add-message", data.message || "Server added.");
         addForm.reset();
         mcMessage("");
         if (data.id) {
           mcCurrent = data.id;
+          mcSettingsFor = "";
           mcSetUrlServer(data.id);
           mc$("mc-console").textContent = "No output yet.";
         }
       } else {
-        mcSetText("add-message", `Error: ${data.message || `HTTP ${res.status}`}`);
+        mcSetText("add-message", `Error: ${data.message || `HTTP ${result.status}`}`);
         if (data.id) {
           mcCurrent = data.id;
+          mcSettingsFor = "";
           mcSetUrlServer(data.id);
         }
       }
     } catch (err) {
       mcSetText("add-message", "Error: cannot reach the dashboard.");
     }
+    mcProgress("add-progress", null);
     btn.disabled = false;
     refreshMcStatus();
     refreshMcLogs();
+  });
+}
+
+const backupBtn = mc$("btn-backup");
+if (backupBtn) {
+  backupBtn.addEventListener("click", async () => {
+    const server = mcSelected();
+    if (!server) return;
+    backupBtn.disabled = true;
+    mcSetText("backup-message", "Starting the backup…");
+    try {
+      const result = await mcPost(`/minecraft/api/servers/${encodeURIComponent(server.id)}/backup`, {});
+      const data = result.data || {};
+      if (!data.ok) mcSetText("backup-message", `Error: ${data.message || `HTTP ${result.status}`}`);
+      else mcSetText("backup-message", data.message || "Backup started.");
+    } catch (err) {
+      mcSetText("backup-message", "Error: cannot reach the dashboard.");
+    }
+    refreshMcStatus();
   });
 }
 
@@ -372,22 +653,16 @@ if (removeBtn) {
     if (!confirm(`Remove ${server.name} from the panel? Its files on the PC stay.`)) return;
     removeBtn.disabled = true;
     try {
-      const res = await fetch(`/minecraft/api/servers/${encodeURIComponent(server.id)}/remove`, {
-        method: "POST",
-        headers: { "X-Requested-With": "minecraft-panel" },
-      });
-      if (res.status === 401) {
-        window.location.href = "/login";
-        return;
-      }
-      const data = await res.json().catch(() => ({}));
+      const result = await mcPost(`/minecraft/api/servers/${encodeURIComponent(server.id)}/remove`, {});
+      const data = result.data || {};
       if (data.ok) {
         mcCurrent = "";
+        mcSettingsFor = "";
         mcSetUrlServer("");
         mcMessage(data.message || "Server removed.");
         mcSetText("file-message", "");
       } else {
-        mcSetText("file-message", `Error: ${data.message || `HTTP ${res.status}`}`);
+        mcSetText("file-message", `Error: ${data.message || `HTTP ${result.status}`}`);
       }
     } catch (err) {
       mcSetText("file-message", "Error: cannot reach the dashboard.");

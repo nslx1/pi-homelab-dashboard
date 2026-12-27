@@ -59,10 +59,14 @@
         {% for service in services %}
         <li class="row">
           <span class="row-name">{{ service.label }}</span>
-          <span class="pill pill-muted" data-unit="{{ service.unit }}">Checking</span>
+          <span class="row-right">
+            {% if admin %}<button class="btn svc-restart" type="button" data-restart="{{ service.unit }}" data-label="{{ service.label }}">Restart</button>{% endif %}
+            <span class="pill pill-muted" data-unit="{{ service.unit }}">Checking</span>
+          </span>
         </li>
         {% endfor %}
       </ul>
+      {% if admin %}<p class="note" id="svc-message" role="status"></p>{% endif %}
     </section>
 
     <section class="block">
@@ -72,6 +76,13 @@
           <span class="row-name">Servers</span>
           <span class="pill pill-muted">Checking</span>
         </li>
+      </ul>
+    </section>
+
+    <section class="block">
+      <h2>Pi-hole</h2>
+      <ul class="rows" id="pihole-rows">
+        <li class="row"><span class="row-name">Checking</span></li>
       </ul>
     </section>
 

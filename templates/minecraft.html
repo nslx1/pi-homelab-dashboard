@@ -35,6 +35,16 @@
         <div class="value" id="mc-uptime">–</div>
         <div class="sub" id="mc-since">&nbsp;</div>
       </div>
+      <div class="metric">
+        <div class="label">RAM</div>
+        <div class="value" id="mc-ram">–</div>
+        <div class="sub" id="mc-ram-sub">&nbsp;</div>
+      </div>
+      <div class="metric">
+        <div class="label">CPU</div>
+        <div class="value" id="mc-cpu">–</div>
+        <div class="sub" id="mc-cpu-sub">&nbsp;</div>
+      </div>
     </section>
 
     <p class="note mc-about" id="mc-about">&nbsp;</p>
@@ -85,6 +95,44 @@
 
     {% if role == 'admin' %}
     <section class="block">
+      <details class="fold" id="settings-fold">
+        <summary>Server settings</summary>
+        <div class="fold-body">
+          <form class="form-grid" id="settings-form" autocomplete="off">
+            <label class="field">Server name
+              <input class="input" id="set-name" type="text" maxlength="40" required>
+            </label>
+            <label class="field">Start file in the server folder
+              <select class="input" id="set-file"></select>
+            </label>
+            <label class="field">Start command (optional)
+              <input class="input" id="set-command" type="text" placeholder="Blank = use the start file">
+            </label>
+            <p class="note">A start command replaces the start file. Clear it to use the file again.</p>
+            <label class="field">Memory in GB (for a jar start file)
+              <input class="input" id="set-memory" type="number" min="0.5" max="128" step="0.5">
+            </label>
+            <label class="field">Port (server.properties, needs a stopped server)
+              <input class="input" id="set-port" type="number" min="1" max="65535">
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="set-autostart">
+              <span>Start this server when the PC starts (at agent start)</span>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="set-autorestart">
+              <span>Start again if it crashes (up to 3 tries in a row)</span>
+            </label>
+            <div class="mc-actions">
+              <button class="btn btn-ok" type="submit" id="btn-settings">Save settings</button>
+            </div>
+          </form>
+          <p class="note" id="settings-message" role="status"></p>
+        </div>
+      </details>
+    </section>
+
+    <section class="block">
       <details class="fold" id="add-fold">
         <summary>Add a server (jar or bat file)</summary>
         <div class="fold-body">
@@ -111,6 +159,7 @@
               <button class="btn btn-ok" type="submit" id="btn-add">Add server</button>
             </div>
           </form>
+          <div class="bar" id="add-progress" hidden><div class="bar-fill"></div></div>
           <p class="note" id="add-message" role="status"></p>
         </div>
       </details>
@@ -124,7 +173,7 @@
 
     {% if role == 'admin' %}
     <section class="block" id="mc-file-block">
-      <h2>File for <span id="mc-file-name">this server</span></h2>
+      <h2>Files for <span id="mc-file-name">this server</span></h2>
       <p class="note">
         Upload a new .jar or .bat file to this server's folder on the PC. It becomes the start
         file for the next start. Use this to change the server version, for example a newer Paper jar.
@@ -133,10 +182,25 @@
         <input class="file-input" id="file-input" name="file" type="file" accept=".jar,.bat" required>
         <button class="btn btn-sm" type="submit" id="btn-upload">Upload file</button>
       </form>
+      <div class="bar" id="file-progress" hidden><div class="bar-fill"></div></div>
       <p class="note" id="file-message" role="status"></p>
+      <ul class="file-list" id="file-list"></ul>
       <div class="mc-actions">
         <button class="btn btn-bad btn-sm" type="button" id="btn-remove">Remove this server from the panel</button>
       </div>
+    </section>
+
+    <section class="block" id="backup-block">
+      <h2>Backups</h2>
+      <p class="note">
+        A backup saves the world, then zips the world folder on the PC. Only the newest 5 zips
+        are kept. The server can keep running during a backup.
+      </p>
+      <div class="mc-actions">
+        <button class="btn" type="button" id="btn-backup">Back up world now</button>
+      </div>
+      <p class="note" id="backup-message" role="status"></p>
+      <ul class="file-list" id="backup-list"></ul>
     </section>
     {% endif %}
   </main>

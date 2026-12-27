@@ -168,12 +168,70 @@ async function refresh() {
 
     renderServices(data.services);
     renderMinecraft(data.minecraft);
+    renderPihole(data.pihole);
     renderAlerts(data.alerts);
   } catch (err) {
     setPill($("overall"), "bad", "No data");
     $("net").textContent = "Offline";
   }
 }
+
+function piholeRow(name, value) {
+  const li = document.createElement("li");
+  li.className = "row";
+  const label = document.createElement("span");
+  label.className = "row-name";
+  label.textContent = name;
+  const val = document.createElement("span");
+  val.className = "row-value";
+  val.textContent = value;
+  li.append(label, val);
+  return li;
+}
+
+function renderPihole(pihole) {
+  const list = $("pihole-rows");
+  if (!list) return;
+  list.innerHTML = "";
+  if (!pihole || !pihole.ok) {
+    list.append(piholeRow("Stats", pihole && pihole.message ? pihole.message : "No data"));
+    return;
+  }
+  const fmt = (n) => Number(n ?? 0).toLocaleString();
+  list.append(piholeRow("Queries (24 h)", fmt(pihole.total)));
+  list.append(piholeRow("Blocked", `${fmt(pihole.blocked)} (${Number(pihole.percent_blocked ?? 0).toFixed(1)}%)`));
+  if (pihole.clients !== null && pihole.clients !== undefined) {
+    list.append(piholeRow("Active clients", fmt(pihole.clients)));
+  }
+}
+
+document.querySelectorAll(".svc-restart").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const label = btn.dataset.label;
+    if (!confirm(`Restart ${label}?`)) return;
+    const msg = $("svc-message");
+    btn.disabled = true;
+    if (msg) msg.textContent = `Restarting ${label}…`;
+    try {
+      const res = await fetch(`/api/services/${encodeURIComponent(btn.dataset.restart)}/restart`, {
+        method: "POST",
+        headers: { "X-Requested-With": "homelab-panel" },
+      });
+      if (res.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (msg) {
+        msg.textContent = data.ok ? data.message || `Restarted ${label}.` : `Error: ${data.message || `HTTP ${res.status}`}`;
+      }
+    } catch (err) {
+      if (msg) msg.textContent = "Error: cannot reach the dashboard.";
+    }
+    btn.disabled = false;
+    refresh();
+  });
+});
 
 refresh();
 setInterval(refresh, POLL_MS);
