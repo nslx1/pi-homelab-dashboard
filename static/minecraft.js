@@ -71,9 +71,14 @@ function mcSelect(id) {
   refreshMcLogs();
 }
 
-function mcRenderTabs() {
-  const box = mc$("mc-tabs");
-  const block = mc$("mc-tabs-block");
+function mcShort(name) {
+  return String(name || "").split(/[\\/]/).pop();
+}
+
+function mcRenderGrid() {
+  const box = mc$("mc-grid");
+  const block = mc$("mc-grid-block");
+  if (!box || !block) return;
   box.innerHTML = "";
   if (mcServers.length < 2) {
     block.hidden = true;
@@ -81,14 +86,50 @@ function mcRenderTabs() {
   }
   block.hidden = false;
   for (const server of mcServers) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "mc-tab" + (server.id === mcCurrent ? " is-active" : "");
-    btn.textContent = server.name;
-    btn.setAttribute("role", "tab");
-    btn.setAttribute("aria-selected", server.id === mcCurrent ? "true" : "false");
-    btn.addEventListener("click", () => mcSelect(server.id));
-    box.append(btn);
+    const id = server.id;
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "mc-card" + (id === mcCurrent ? " is-active" : "");
+    card.setAttribute("aria-pressed", id === mcCurrent ? "true" : "false");
+
+    const top = document.createElement("span");
+    top.className = "mc-card-top";
+    const name = document.createElement("span");
+    name.className = "mc-card-name";
+    name.textContent = server.name;
+    const state = server.state in MC_STATES ? server.state : "agent-offline";
+    const [cls, label] = MC_STATES[state];
+    const pill = document.createElement("span");
+    pill.className = "pill pill-sm";
+    mcPill(pill, cls, label);
+    top.append(name, pill);
+
+    const meta = document.createElement("span");
+    meta.className = "mc-card-meta";
+    const stats = server.stats || null;
+    if (state === "online") {
+      const max = server.max_players;
+      const players = max
+        ? `${server.player_count ?? 0} / ${max} players`
+        : `${server.player_count ?? 0} players`;
+      let ram = "";
+      if (stats && stats.ram_mb) {
+        ram = stats.ram_mb >= 1024 ? ` \u00b7 RAM ${(stats.ram_mb / 1024).toFixed(1)} GB` : ` \u00b7 RAM ${Math.round(stats.ram_mb)} MB`;
+      }
+      meta.textContent = players + ram;
+    } else if (state === "starting" || state === "stopping") {
+      meta.textContent = "Please wait\u2026";
+    } else {
+      meta.textContent = "Not running";
+    }
+
+    const file = document.createElement("span");
+    file.className = "mc-card-meta";
+    file.textContent = server.file ? mcShort(server.file) : "No start file yet";
+
+    card.append(top, meta, file);
+    card.addEventListener("click", () => mcSelect(id));
+    box.append(card);
   }
 }
 
@@ -274,7 +315,7 @@ async function refreshMcStatus() {
 
     const wanted = new URLSearchParams(window.location.search).get("server") || mcCurrent;
     mcCurrent = mcServers.some((s) => s.id === wanted) ? wanted : mcServers.length ? mcServers[0].id : "";
-    mcRenderTabs();
+    mcRenderGrid();
 
     mc$("mc-setup").hidden = configured;
     mc$("mc-empty").hidden = !(configured && !agentOff && mcServers.length === 0);
@@ -566,31 +607,106 @@ if (fileForm) {
   });
 }
 
+/* guided add server: step 1 type, step 2 name and file */
+const ADD_HINTS = {
+  jar: "Choose the server .jar file from your PC. It uploads to the new folder on the PC.",
+  bat: "Choose your .bat file. It runs as it is when you press Start.",
+  empty: "This makes a new folder now. Upload a .jar or .bat file later on this page.",
+};
+
+function mcAddKind() {
+  const picked = document.querySelector('#add-form input[name="kind"]:checked');
+  return picked ? picked.value : "jar";
+}
+
+function mcMarkChoice() {
+  document.querySelectorAll("#add-form .choice").forEach((label) => {
+    const input = label.querySelector("input");
+    label.classList.toggle("is-picked", !!(input && input.checked));
+  });
+}
+
+function mcAddKindChange() {
+  const kind = mcAddKind();
+  mcMarkChoice();
+  const fileField = mc$("add-file-field");
+  const memField = mc$("add-memory-field");
+  const fileInput = mc$("add-file");
+  if (fileField) fileField.hidden = kind === "empty";
+  if (memField) memField.hidden = kind !== "jar";
+  if (fileInput) {
+    fileInput.accept = kind === "bat" ? ".bat" : ".jar";
+    fileInput.required = kind !== "empty";
+  }
+  mcSetText("add-hint", ADD_HINTS[kind] || "");
+}
+
+function mcAddStep(step) {
+  const first = mc$("add-step-1");
+  const second = mc$("add-step-2");
+  if (!first || !second) return;
+  first.hidden = step !== 1;
+  second.hidden = step !== 2;
+  const l1 = mc$("add-step-label-1");
+  const l2 = mc$("add-step-label-2");
+  if (l1) {
+    l1.classList.toggle("is-active", step === 1);
+    l1.classList.toggle("is-done", step === 2);
+  }
+  if (l2) l2.classList.toggle("is-active", step === 2);
+  if (step === 2) mcAddKindChange();
+  mcSetText("add-message", "");
+}
+
 const addForm = mc$("add-form");
 if (addForm) {
+  document.querySelectorAll('#add-form input[name="kind"]').forEach((input) => {
+    input.addEventListener("change", mcAddKindChange);
+  });
+  mcAddKindChange();
+  const next = mc$("add-next");
+  if (next) {
+    next.addEventListener("click", () => {
+      mcAddStep(2);
+      const name = mc$("add-name");
+      if (name) name.focus();
+    });
+  }
+  const back = mc$("add-back");
+  if (back) back.addEventListener("click", () => mcAddStep(1));
+
   addForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const kind = mcAddKind();
     const name = mc$("add-name").value.trim();
     if (!name) {
       mcSetText("add-message", "Type a name for the server.");
+      mc$("add-name").focus();
       return;
     }
-    const form = new FormData(addForm);
-    for (const key of ["folder", "command", "memory"]) {
-      if (!String(form.get(key) || "").trim()) form.delete(key);
-    }
     const fileInput = mc$("add-file");
-    const hasFile = !!(fileInput.files && fileInput.files.length);
-    if (!hasFile) form.delete("file");
+    const hasFile = kind !== "empty" && !!(fileInput.files && fileInput.files.length);
+    if (kind !== "empty" && !hasFile) {
+      mcSetText("add-message", kind === "bat" ? "Choose a .bat file first." : "Choose a .jar file first.");
+      return;
+    }
+    const form = new FormData();
+    form.append("name", name);
+    if (hasFile) form.append("file", fileInput.files[0]);
+    if (kind === "jar") form.append("memory", mc$("add-memory").value || "2");
+    const folder = mc$("add-folder").value.trim();
+    if (folder) form.append("folder", folder);
+    const command = mc$("add-command").value.trim();
+    if (command) form.append("command", command);
     const btn = mc$("btn-add");
     btn.disabled = true;
-    mcSetText("add-message", hasFile ? "Adding the server and sending the file…" : "Adding the server…");
+    mcSetText("add-message", hasFile ? "Adding the server and sending the file\u2026" : "Adding the server\u2026");
     mcProgress("add-progress", hasFile ? 0 : null);
     try {
       const result = await mcUpload("/minecraft/api/servers", form, (pct) => {
         if (hasFile) {
           mcProgress("add-progress", pct);
-          mcSetText("add-message", `Sending the file… ${pct}%`);
+          mcSetText("add-message", `Sending the file\u2026 ${pct}%`);
         }
       });
       if (result.status === 401) {
@@ -599,8 +715,9 @@ if (addForm) {
       }
       const data = result.data || {};
       if (data.ok) {
-        mcSetText("add-message", data.message || "Server added.");
         addForm.reset();
+        mcAddStep(1);
+        mcSetText("add-message", `${data.message || "Server added."} Press Start to run it.`);
         mcMessage("");
         if (data.id) {
           mcCurrent = data.id;

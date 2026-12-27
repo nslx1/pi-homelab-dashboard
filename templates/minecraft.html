@@ -20,8 +20,9 @@
       <span class="pill pill-lg pill-muted" id="mc-state">Connecting</span>
     </header>
 
-    <section class="block" id="mc-tabs-block" hidden>
-      <div class="mc-tabs" id="mc-tabs" role="tablist" aria-label="Servers"></div>
+    <section class="block" id="mc-grid-block" hidden>
+      <h2>Servers</h2>
+      <div class="mc-grid" id="mc-grid"></div>
     </section>
 
     <section class="grid">
@@ -61,7 +62,7 @@
     <section class="block" id="mc-empty" hidden>
       <h2>No servers yet</h2>
       <p class="note">
-        Use “Add a server” below and choose a .jar or .bat file to start your first server.
+        Open “Add a server” below, choose a type, and add your first server.
       </p>
     </section>
 
@@ -134,29 +135,72 @@
 
     <section class="block">
       <details class="fold" id="add-fold">
-        <summary>Add a server (jar or bat file)</summary>
+        <summary>Add a server</summary>
         <div class="fold-body">
-          <form class="form-grid" id="add-form" autocomplete="off">
-            <label class="field">Server name
-              <input class="input" id="add-name" name="name" type="text" maxlength="40" placeholder="For example: SMP" required>
-            </label>
-            <label class="field">Start file (.jar or .bat)
-              <input class="file-input" id="add-file" name="file" type="file" accept=".jar,.bat">
-            </label>
-            <p class="note">
-              A .jar file runs with Java. A .bat file runs as it is. You can add the file later too.
-            </p>
-            <label class="field">Memory in GB (for a jar file)
-              <input class="input" id="add-memory" name="memory" type="number" min="0.5" max="64" step="0.5" value="2">
-            </label>
-            <label class="field">Server folder on the PC (optional)
-              <input class="input" id="add-folder" name="folder" type="text" placeholder="Blank = new folder on the PC">
-            </label>
-            <label class="field">Start command (optional)
-              <input class="input" id="add-command" name="command" type="text" placeholder="Blank = use the file above">
-            </label>
-            <div class="mc-actions">
-              <button class="btn btn-ok" type="submit" id="btn-add">Add server</button>
+          <ol class="steps" aria-label="Steps">
+            <li class="step is-active" id="add-step-label-1"><span class="step-num">1</span> Choose a type</li>
+            <li class="step" id="add-step-label-2"><span class="step-num">2</span> Name and file</li>
+          </ol>
+          <form id="add-form" autocomplete="off">
+            <div id="add-step-1">
+              <p class="note">What do you want to add?</p>
+              <div class="choice-grid" role="radiogroup" aria-label="Server type">
+                <label class="choice">
+                  <input type="radio" name="kind" value="jar" checked>
+                  <span class="choice-title">Java server (.jar)</span>
+                  <span class="choice-note">A Paper, Purpur or Fabric server file.</span>
+                </label>
+                <label class="choice">
+                  <input type="radio" name="kind" value="bat">
+                  <span class="choice-title">Start script (.bat)</span>
+                  <span class="choice-note">Your own start.bat file.</span>
+                </label>
+                <label class="choice">
+                  <input type="radio" name="kind" value="empty">
+                  <span class="choice-title">Empty folder</span>
+                  <span class="choice-note">Make the folder now. Upload the server file later.</span>
+                </label>
+              </div>
+              <div class="mc-actions">
+                <button class="btn btn-ok" type="button" id="add-next">Next</button>
+              </div>
+            </div>
+            <div id="add-step-2" hidden>
+              <div class="form-grid">
+                <label class="field">Server name
+                  <input class="input" id="add-name" name="name" type="text" maxlength="40" placeholder="For example: SMP" required>
+                </label>
+                <label class="field" id="add-file-field">Server file
+                  <input class="file-input" id="add-file" name="file" type="file" accept=".jar">
+                </label>
+                <label class="field" id="add-memory-field">Memory
+                  <select class="input" id="add-memory" name="memory">
+                    <option value="1">1 GB</option>
+                    <option value="2" selected>2 GB (good for most servers)</option>
+                    <option value="3">3 GB</option>
+                    <option value="4">4 GB</option>
+                    <option value="6">6 GB</option>
+                    <option value="8">8 GB</option>
+                  </select>
+                </label>
+                <p class="note" id="add-hint"></p>
+                <details class="fold fold-sm">
+                  <summary>More options (optional)</summary>
+                  <div class="fold-body form-grid">
+                    <label class="field">Server folder on the PC
+                      <input class="input" id="add-folder" name="folder" type="text" placeholder="Blank = a new folder on the PC">
+                    </label>
+                    <label class="field">Start command
+                      <input class="input" id="add-command" name="command" type="text" placeholder="Blank = use the file above">
+                    </label>
+                    <p class="note">Fill these only if you know what you need. A start command replaces the start file.</p>
+                  </div>
+                </details>
+              </div>
+              <div class="mc-actions">
+                <button class="btn" type="button" id="add-back">Back</button>
+                <button class="btn btn-ok" type="submit" id="btn-add">Add server</button>
+              </div>
             </div>
           </form>
           <div class="bar" id="add-progress" hidden><div class="bar-fill"></div></div>

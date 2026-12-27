@@ -128,8 +128,9 @@ the console fills with the server output. The pill says **Starting**, then
 - Quick buttons: Save world, Clear weather, Set day, List players.
 - Send a console command and read the last 200 log lines.
 - Show the last error when a start fails.
-- Track more than one server at once. Each server has its own tab with its own
-  state, controls and console.
+- Track more than one server at once. With two or more servers, a grid of
+  cards shows each server's state, players and RAM. Press a card to open its
+  controls and console.
 - Show live RAM and CPU use of the running server.
 - Admin only: add a server with a .jar or .bat file, upload a new .jar or
   .bat to the selected server, and remove a server from the panel.
@@ -137,8 +138,8 @@ the console fills with the server output. The pill says **Starting**, then
   start rules. Delete a .jar or .bat in the server folder. Back up the world.
 
 A `starter` account sees the same page without Stop, the quick buttons, the
-command box and the admin sections. It can switch tabs and start or restart
-any tracked server. The server refuses the other actions for that account too.
+command box and the admin sections. It can pick another server card and start
+or restart any tracked server. The server refuses the other actions for that account too.
 
 The main dashboard also has a **Minecraft** section with one row per server.
 Press a row to open that server on the panel.
@@ -149,16 +150,19 @@ The agent keeps the server list in `servers.json` next to `agent.py`. The old
 `server_dir` and `command` keys in `config.json` become the first server
 (`main`).
 
-To add a server, open **Add a server** on the Minecraft page and fill in:
+To add a server, open **Add a server** on the Minecraft page. It has two steps:
 
-- **Server name** — for example `SMP` or `Creative`.
-- **Start file** — pick a `.jar` (runs with `java -Xms<memory>G -Xmx<memory>G
-  -jar <file> nogui`) or a `.bat` (runs with `cmd /c <file>`). You can also
-  add the file later.
-- **Memory in GB** — used for a jar file. The default is 2.
-- **Server folder on the PC** — blank makes a new folder
-  `mc-agent/servers/<id>`. Type a full path to use an existing folder.
-- **Start command** — optional. When it is set, the agent runs it as it is.
+1. **Choose a type** — *Java server (.jar)* runs with
+   `java -Xms<memory>G -Xmx<memory>G -jar <file> nogui`; *Start script (.bat)*
+   runs with `cmd /c <file>`; *Empty folder* makes the folder now so you can
+   upload a file later.
+2. **Name and file** — type a **server name** (for example `SMP`), pick the
+   **server file** (not for an empty folder), and pick **memory** from the list
+   (1 to 8 GB, used for a jar file).
+
+Under **More options** you can also type a **server folder** (blank makes a new
+folder `mc-agent/servers/<id>`; type a full path to use an existing folder) and
+a **start command** (runs as it is and replaces the start file).
 
 **Add a jar or bat file** under the console uploads a file to the selected
 server's folder on the PC and makes it the start file for the next start. Use
@@ -171,7 +175,7 @@ File rules: only `.jar` and `.bat` files, up to 300 MB each. The agent only
 takes the file name, never a path. A `.bat` runs on your PC with your user
 rights, so only give admin accounts to people you trust.
 
-Check: add a second server with a jar, press Start on its tab, and the
+Check: add a second server with a jar, press Start on its card, and the
 console fills with output. The dashboard shows two rows, one per server.
 
 ### Server settings, files and backups (admin)

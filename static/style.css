@@ -374,35 +374,186 @@ a.pill {
   font-size: 13.5px;
 }
 
-/* server tabs and admin forms on the minecraft page */
-.mc-tabs {
+/* server grid on the minecraft page */
+.mc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.mc-card {
+  appearance: none;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mc-card:hover {
+  border-color: #34343a;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.mc-card.is-active {
+  border-color: var(--green-line);
+  background: var(--green-soft);
+}
+
+.mc-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
 }
 
-.mc-tab {
-  appearance: none;
-  cursor: pointer;
-  padding: 8px 14px;
-  border-radius: 999px;
+.mc-card-name {
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-card-meta {
+  font-size: 12.5px;
+  color: var(--dimmer);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pill-sm {
+  padding: 2px 9px;
+  font-size: 11.5px;
+}
+
+/* guided steps for the add server form */
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--dimmer);
+}
+
+.step + .step::before {
+  content: "→";
+  margin-right: 8px;
+  color: var(--dimmer);
+}
+
+.step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--dim);
-  font: inherit;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
 }
 
-.mc-tab:hover {
+.step.is-active {
   color: var(--text);
-  border-color: #34343a;
 }
 
-.mc-tab.is-active {
+.step.is-active .step-num {
   color: var(--green);
   border-color: var(--green-line);
   background: var(--green-soft);
+}
+
+.step.is-done {
+  color: var(--dim);
+}
+
+.step.is-done .step-num {
+  color: var(--green);
+  border-color: var(--green-line);
+}
+
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+}
+
+.choice:hover {
+  border-color: #34343a;
+}
+
+.choice input {
+  accent-color: var(--green);
+  width: 16px;
+  height: 16px;
+  margin: 0 0 2px;
+}
+
+.choice.is-picked {
+  border-color: var(--green-line);
+  background: var(--green-soft);
+}
+
+.choice-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.choice-note {
+  font-size: 12.5px;
+  color: var(--dimmer);
+}
+
+.fold-sm {
+  border-radius: 10px;
+}
+
+.fold-sm > summary {
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+.fold-sm > summary::before {
+  content: "▸ ";
+}
+
+.fold-sm[open] > summary::before {
+  content: "▾ ";
+}
+
+.fold-sm .fold-body {
+  padding: 10px 12px 12px;
 }
 
 .fold {
