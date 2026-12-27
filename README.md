@@ -241,6 +241,11 @@ pizero2w ALL=(root) NOPASSWD: /usr/bin/systemctl restart pihole-FTL, /usr/bin/sy
 Only units that are in `SERVICES` can be restarted. Services with
 `"user": True` use `systemctl --user` and need no sudo.
 
+The unit file has no `NoNewPrivileges=true` line on purpose: that line stops
+`sudo` inside the service. The sudo rule above still allows only the listed
+`systemctl restart` commands. After you change the unit file on the Pi, run
+`sudo systemctl daemon-reload` and `sudo systemctl restart pi-dashboard`.
+
 ### Pi-hole stats
 
 Set `PIHOLE_PASSWORD` in `config.py` to see the 24 hour query count, the

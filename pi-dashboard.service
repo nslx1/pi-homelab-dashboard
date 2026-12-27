@@ -15,7 +15,8 @@ ExecStart=/home/pizero2w/pi-homelab-dashboard/venv/bin/python app.py
 Restart=always
 RestartSec=5
 MemoryMax=200M
-NoNewPrivileges=true
+# NoNewPrivileges is off so the admin can restart the services listed in
+# /etc/sudoers.d/pi-dashboard. Only those few commands are allowed by sudo.
 
 [Install]
 WantedBy=multi-user.target

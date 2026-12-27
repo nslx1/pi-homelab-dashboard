@@ -812,6 +812,8 @@ def api_service_restart(unit: str):
         message = lines[-1] if lines else f"exit code {out.returncode}"
         if "password is required" in message or "terminal is required" in message:
             message = "The Pi does not allow the dashboard to restart services yet. See the README for the sudo rule."
+        elif "no new privileges" in message.lower():
+            message = "The dashboard service blocks sudo (NoNewPrivileges). Remove that line from pi-dashboard.service, then run systemctl daemon-reload."
         return jsonify({"ok": False, "message": f"Cannot restart {entry['label']}: {message}"})
     time.sleep(1.5)
     _cache.update(ts=0.0, data=None)
