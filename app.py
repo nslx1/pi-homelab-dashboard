@@ -324,21 +324,33 @@ def pihole_stats() -> dict:
             if not sid:
                 data["message"] = "Pi-hole refused the password. Check PIHOLE_PASSWORD."
             else:
-                summary_req = urllib.request.Request(
-                    base + "/api/stats/summary", headers={"X-FTL-SID": sid, "Accept": "application/json"}
-                )
-                with urllib.request.urlopen(summary_req, timeout=2.5, context=insecure) as resp:
-                    summary = json.loads(resp.read().decode("utf-8"))
-                queries = summary.get("queries", {})
-                data.update(
-                    {
-                        "ok": True,
-                        "total": queries.get("total"),
-                        "blocked": queries.get("blocked"),
-                        "percent_blocked": queries.get("percent_blocked"),
-                        "clients": summary.get("clients", {}).get("active"),
-                    }
-                )
+                try:
+                    summary_req = urllib.request.Request(
+                        base + "/api/stats/summary", headers={"X-FTL-SID": sid, "Accept": "application/json"}
+                    )
+                    with urllib.request.urlopen(summary_req, timeout=2.5, context=insecure) as resp:
+                        summary = json.loads(resp.read().decode("utf-8"))
+                    queries = summary.get("queries", {})
+                    data.update(
+                        {
+                            "ok": True,
+                            "total": queries.get("total"),
+                            "blocked": queries.get("blocked"),
+                            "percent_blocked": queries.get("percent_blocked"),
+                            "clients": summary.get("clients", {}).get("active"),
+                        }
+                    )
+                finally:
+                    # Close the Pi-hole session. Open sessions pile up and then
+                    # Pi-hole answers new logins with HTTP 429.
+                    logout_req = urllib.request.Request(
+                        base + "/api/auth", headers={"X-FTL-SID": sid}, method="DELETE"
+                    )
+                    try:
+                        with urllib.request.urlopen(logout_req, timeout=2.5, context=insecure):
+                            pass
+                    except (urllib.error.URLError, OSError):
+                        pass
         except urllib.error.HTTPError as err:
             if err.code in (401, 403):
                 data["message"] = "Pi-hole refused the password. Check PIHOLE_PASSWORD."
