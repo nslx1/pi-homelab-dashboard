@@ -20,6 +20,11 @@
   box-sizing: border-box;
 }
 
+/* the hidden attribute must win over display rules such as .field { display: flex } */
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   padding: 24px;
