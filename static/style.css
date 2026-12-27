@@ -842,4 +842,7 @@ select.input {
   h1 { font-size: 18px; }
   .cmd-row { flex-direction: column; }
   .console { height: 260px; }
+  .mc-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .mc-card { padding: 10px 12px; }
+  .mc-card-name { font-size: 15px; }
 }

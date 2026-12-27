@@ -125,7 +125,11 @@ function mcRenderGrid() {
 
     const file = document.createElement("span");
     file.className = "mc-card-meta";
-    file.textContent = server.file ? mcShort(server.file) : "No start file yet";
+    file.textContent = server.file
+      ? mcShort(server.file)
+      : server.custom_command
+        ? "Custom start command"
+        : "No start file yet";
 
     card.append(top, meta, file);
     card.addEventListener("click", () => mcSelect(id));
