@@ -983,6 +983,8 @@ def minecraft_add_server():
     command = (form.get("command") or "").strip()
     if command:
         payload["command"] = command
+    if (form.get("eula") or "").strip().lower() in ("1", "true", "on", "yes"):
+        payload["eula"] = True
     memory = (form.get("memory") or "").strip()
     if memory:
         try:
@@ -1051,7 +1053,7 @@ def minecraft_server_settings(server_id: str):
     if not mc_sid_ok(server_id):
         return jsonify({"ok": False, "message": "Unknown server."}), 404
     body = request.get_json(silent=True) or {}
-    allowed = ("name", "memory_gb", "port", "command", "file", "autostart", "auto_restart")
+    allowed = ("name", "memory_gb", "port", "command", "file", "autostart", "auto_restart", "eula")
     payload = {key: body[key] for key in allowed if key in body}
     if not payload:
         return jsonify({"ok": False, "message": "Nothing to change."}), 400

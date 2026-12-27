@@ -124,6 +124,10 @@
               <input type="checkbox" id="set-autorestart">
               <span>Start again if it crashes (up to 3 tries in a row)</span>
             </label>
+            <label class="check-row">
+              <input type="checkbox" id="set-eula">
+              <span>Minecraft EULA accepted (writes eula.txt in the server folder)</span>
+            </label>
             <div class="mc-actions">
               <button class="btn btn-ok" type="submit" id="btn-settings">Save settings</button>
             </div>
@@ -182,6 +186,10 @@
                     <option value="6">6 GB</option>
                     <option value="8">8 GB</option>
                   </select>
+                </label>
+                <label class="check-row" id="add-eula-field">
+                  <input type="checkbox" id="add-eula">
+                  <span>I accept the <a class="nav-link" href="https://aka.ms/MinecraftEULA" target="_blank" rel="noreferrer">Minecraft EULA</a> (needed to start a .jar server)</span>
                 </label>
                 <p class="note" id="add-hint"></p>
                 <details class="fold fold-sm">

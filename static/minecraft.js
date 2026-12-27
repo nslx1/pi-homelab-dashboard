@@ -207,6 +207,7 @@ function mcFillSettings(server) {
   mc$("set-command").value = server.custom_command || "";
   mc$("set-autostart").checked = !!server.autostart;
   mc$("set-autorestart").checked = !!server.auto_restart;
+  if (mc$("set-eula")) mc$("set-eula").checked = !!server.eula;
   const select = mc$("set-file");
   select.innerHTML = "";
   const files = (server.files || []).map((f) => f.name);
@@ -538,6 +539,7 @@ if (settingsForm) {
       command: mc$("set-command").value.trim(),
       autostart: mc$("set-autostart").checked,
       auto_restart: mc$("set-autorestart").checked,
+      eula: mc$("set-eula") ? mc$("set-eula").checked : false,
     };
     const memory = Number(mc$("set-memory").value);
     if (Number.isFinite(memory)) payload.memory_gb = memory;
@@ -635,9 +637,13 @@ function mcAddKindChange() {
   mcMarkChoice();
   const fileField = mc$("add-file-field");
   const memField = mc$("add-memory-field");
+  const eulaField = mc$("add-eula-field");
+  const eula = mc$("add-eula");
   const fileInput = mc$("add-file");
   if (fileField) fileField.hidden = kind === "empty";
   if (memField) memField.hidden = kind !== "jar";
+  if (eulaField) eulaField.hidden = kind !== "jar";
+  if (eula && kind !== "jar") eula.checked = false;
   if (fileInput) {
     fileInput.accept = kind === "bat" ? ".bat" : ".jar";
     fileInput.required = kind !== "empty";
@@ -694,10 +700,17 @@ if (addForm) {
       mcSetText("add-message", kind === "bat" ? "Choose a .bat file first." : "Choose a .jar file first.");
       return;
     }
+    if (kind === "jar" && !mc$("add-eula").checked) {
+      mcSetText("add-message", "Tick the box to accept the Minecraft EULA first.");
+      return;
+    }
     const form = new FormData();
     form.append("name", name);
     if (hasFile) form.append("file", fileInput.files[0]);
-    if (kind === "jar") form.append("memory", mc$("add-memory").value || "2");
+    if (kind === "jar") {
+      form.append("memory", mc$("add-memory").value || "2");
+      form.append("eula", "1");
+    }
     const folder = mc$("add-folder").value.trim();
     if (folder) form.append("folder", folder);
     const command = mc$("add-command").value.trim();

@@ -100,6 +100,23 @@ def normalize_id(text: str) -> str:
     return (slug or "server")[:40]
 
 
+EULA_TEXT = (
+    "#By changing the setting below to TRUE you are indicating your agreement to our EULA "
+    "(https://aka.ms/MinecraftEULA).\neula=true\n"
+)
+
+
+def write_eula(folder: str) -> None:
+    """Write eula.txt (eula=true) into a server folder, if the folder exists."""
+    if not os.path.isdir(folder):
+        return
+    try:
+        with open(os.path.join(folder, "eula.txt"), "w", encoding="utf-8") as handle:
+            handle.write(EULA_TEXT)
+    except OSError:
+        pass
+
+
 def normalize_entry(item: dict) -> dict:
     entry = dict(item or {})
     entry["id"] = normalize_id(entry.get("id") or entry.get("name") or "server")
@@ -116,6 +133,7 @@ def normalize_entry(item: dict) -> dict:
         entry["memory_gb"] = 2.0
     entry["autostart"] = bool(entry.get("autostart", False))
     entry["auto_restart"] = bool(entry.get("auto_restart", False))
+    entry["eula"] = bool(entry.get("eula", False))
     return entry
 
 
@@ -494,6 +512,7 @@ class MCServer:
                 "memory_gb": self.entry.get("memory_gb"),
                 "autostart": bool(self.entry.get("autostart")),
                 "auto_restart": bool(self.entry.get("auto_restart")),
+                "eula": bool(self.entry.get("eula")),
                 "state": self.state,
                 "since": round(self.state_since),
                 "players": list(self.players),
@@ -570,6 +589,7 @@ class MCServer:
             new_port = None
             new_autostart = None
             new_auto_restart = None
+            new_eula = None
 
             if "name" in body:
                 new_name = " ".join(str(body.get("name") or "").split())[:NAME_MAX]
@@ -606,6 +626,8 @@ class MCServer:
                 new_autostart = bool(body.get("autostart"))
             if "auto_restart" in body:
                 new_auto_restart = bool(body.get("auto_restart"))
+            if "eula" in body:
+                new_eula = bool(body.get("eula"))
 
             if new_name:
                 self.entry["name"] = new_name
@@ -620,6 +642,10 @@ class MCServer:
                 self.entry["autostart"] = new_autostart
             if new_auto_restart is not None:
                 self.entry["auto_restart"] = new_auto_restart
+            if new_eula is not None:
+                self.entry["eula"] = new_eula
+                if new_eula:
+                    write_eula(self._server_dir())
             note = ""
             if new_port is not None:
                 done, message = self._write_property("server-port", str(new_port))
@@ -713,6 +739,8 @@ class MCServer:
             folder = self._server_dir()
             if not os.path.isdir(folder):
                 return False, f"Server folder not found: {folder}"
+            if self.entry.get("eula"):
+                write_eula(folder)
 
             program = command[0]
             if os.path.sep not in program and shutil.which(program) is None:
@@ -776,7 +804,13 @@ class MCServer:
                 if expected:
                     self._add_log("--- server stopped ---")
                 elif self.state == "starting":
-                    self.last_error = "The server stopped before it was ready. Check the console."
+                    if any("agree to the eula" in line.lower() for line in self.logs):
+                        self.last_error = (
+                            "You need to agree to the Minecraft EULA. Tick “Minecraft EULA accepted” "
+                            "in Server settings, then press Start."
+                        )
+                    else:
+                        self.last_error = "The server stopped before it was ready. Check the console."
                     self._add_log("--- server stopped before it was ready ---")
                 elif code not in (0, None):
                     self.last_error = f"The server exited with code {code}. Check the console."
@@ -941,6 +975,7 @@ class Manager:
                     "memory_gb": body.get("memory_gb"),
                     "autostart": body.get("autostart", False),
                     "auto_restart": body.get("auto_restart", False),
+                    "eula": body.get("eula", False),
                 }
             )
             server = MCServer(self.cfg, entry)
@@ -948,6 +983,8 @@ class Manager:
                 os.makedirs(server._server_dir(), exist_ok=True)
             except OSError as err:
                 return None, f"Cannot make the server folder: {err}"
+            if entry["eula"]:
+                write_eula(server._server_dir())
             self.servers.append(server)
             self.save()
             return server, f"Server {name} added."
