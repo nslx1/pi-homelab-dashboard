@@ -3,7 +3,7 @@ const MC_POLL_MS = 2500;
 const mc$ = (id) => document.getElementById(id);
 
 const MC_STATES = {
-  offline: ["muted", "Offline"],
+  offline: ["bad", "Offline"],
   starting: ["warn", "Starting"],
   online: ["ok", "Online"],
   stopping: ["warn", "Stopping"],
@@ -21,7 +21,8 @@ function mcPill(el, cls, label) {
 }
 
 function mcMessage(text) {
-  mc$("mc-message").textContent = text || "";
+  const el = mc$("mc-message");
+  if (el) el.textContent = text || "";
 }
 
 function mcUptime(seconds) {
@@ -38,14 +39,27 @@ function mcButtons(state) {
   const running = state === "online" || state === "starting";
   mc$("btn-start").disabled = state !== "offline";
   mc$("btn-restart").disabled = !running;
-  mc$("btn-stop").disabled = !running;
-  mc$("cmd-input").disabled = state !== "online";
-  mc$("btn-send").disabled = state !== "online";
+
+  const canUseAdmin = MC_ROLE === "admin";
+  const stop = mc$("btn-stop");
+  if (stop) stop.disabled = !running;
+  const commandReady = canUseAdmin && state === "online";
+  const input = mc$("cmd-input");
+  const send = mc$("btn-send");
+  if (input) input.disabled = !commandReady;
+  if (send) send.disabled = !commandReady;
+  document.querySelectorAll("[data-cmd]").forEach((btn) => {
+    btn.disabled = !commandReady;
+  });
 }
 
 async function refreshMcStatus() {
   try {
     const res = await fetch("/minecraft/api/status", { cache: "no-store" });
+    if (res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const state = data.state in MC_STATES ? data.state : "agent-offline";
@@ -55,7 +69,12 @@ async function refreshMcStatus() {
     mc$("mc-setup").hidden = state !== "not-configured";
 
     const online = state === "online";
-    mc$("mc-players").textContent = online ? String(data.player_count ?? 0) : "–";
+    const max = data.max_players;
+    if (online && max) {
+      mc$("mc-players").textContent = `${data.player_count ?? 0} / ${max}`;
+    } else {
+      mc$("mc-players").textContent = online ? String(data.player_count ?? 0) : "–";
+    }
     mc$("mc-player-names").textContent = online
       ? (data.players && data.players.length ? data.players.join(", ") : "No players online")
       : "\u00a0";
@@ -68,7 +87,14 @@ async function refreshMcStatus() {
       mc$("mc-since").textContent = state === "agent-offline" ? "Agent not answering" : "\u00a0";
     }
 
+    const about = [];
+    if (data.motd) about.push(`MOTD: ${data.motd}`);
+    if (data.port) about.push(`Port ${data.port}`);
+    if (data.level_name) about.push(`World “${data.level_name}”`);
+    mc$("mc-about").textContent = about.length ? about.join(" · ") : "\u00a0";
+
     if (state === "agent-offline" && data.message) mcMessage(data.message);
+    else if (state === "offline" && data.last_error) mcMessage(`Last error: ${data.last_error}`);
     mcButtons(state);
   } catch (err) {
     mcPill(mc$("mc-state"), "muted", "No data");
@@ -100,6 +126,10 @@ async function mcAction(action, body) {
       headers,
       body: body ? JSON.stringify(body) : undefined,
     });
+    if (res.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
     const data = await res.json();
     if (data.ok) mcMessage(data.message || "");
     else mcMessage(`Error: ${data.message || `HTTP ${res.status}`}`);
@@ -114,18 +144,28 @@ mc$("btn-start").addEventListener("click", () => mcAction("start"));
 mc$("btn-restart").addEventListener("click", () => {
   if (confirm("Restart the Minecraft server?")) mcAction("restart");
 });
-mc$("btn-stop").addEventListener("click", () => {
-  if (confirm("Stop the Minecraft server?")) mcAction("stop");
+const stopBtn = mc$("btn-stop");
+if (stopBtn) {
+  stopBtn.addEventListener("click", () => {
+    if (confirm("Stop the Minecraft server?")) mcAction("stop");
+  });
+}
+
+document.querySelectorAll("[data-cmd]").forEach((btn) => {
+  btn.addEventListener("click", () => mcAction("command", { command: btn.dataset.cmd }));
 });
 
-mc$("cmd-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const input = mc$("cmd-input");
-  const command = input.value.trim();
-  if (!command) return;
-  input.value = "";
-  mcAction("command", { command });
-});
+const cmdForm = mc$("cmd-form");
+if (cmdForm) {
+  cmdForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = mc$("cmd-input");
+    const command = input.value.trim();
+    if (!command) return;
+    input.value = "";
+    mcAction("command", { command });
+  });
+}
 
 refreshMcStatus();
 refreshMcLogs();

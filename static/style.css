@@ -120,6 +120,10 @@ h2 {
   color: var(--dim);
 }
 
+a.pill {
+  text-decoration: none;
+}
+
 /* metric grid */
 .grid {
   display: grid;
@@ -344,7 +348,127 @@ h2 {
 
 .input:focus {
   outline: none;
-  border-color: #34343a;
+  border-color: var(--green-line);
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.10);
+}
+
+.row-note {
+  margin-left: 8px;
+  font-size: 13px;
+  color: var(--dimmer);
+}
+
+.mc-about {
+  margin: 4px 0 0;
+}
+
+.quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.btn-sm {
+  padding: 7px 12px;
+  font-size: 13.5px;
+}
+
+/* login page */
+.auth-body {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(640px 320px at 50% 0%, rgba(74, 222, 128, 0.10), transparent 70%),
+    var(--bg);
+}
+
+.auth-card {
+  position: relative;
+  width: 100%;
+  max-width: 380px;
+  padding: 34px 30px 28px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.auth-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--green), transparent);
+  opacity: 0.75;
+}
+
+.auth-kicker {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--green);
+}
+
+.auth-title {
+  margin: 10px 0 0;
+  font-size: 24px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.auth-sub {
+  margin: 6px 0 20px;
+  font-size: 14px;
+  color: var(--dim);
+}
+
+.auth-error {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--red-line);
+  border-radius: 10px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 14px;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-label {
+  margin-top: 10px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.auth-form .input {
+  width: 100%;
+  padding: 12px 14px;
+}
+
+.auth-btn {
+  margin-top: 22px;
+  width: 100%;
+  padding: 12px 18px;
+}
+
+.auth-foot {
+  margin: 18px 0 0;
+  font-size: 12px;
+  color: var(--dimmer);
+  text-align: center;
 }
 
 .console {

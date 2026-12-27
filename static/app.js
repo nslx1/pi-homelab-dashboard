@@ -43,6 +43,32 @@ function renderServices(services) {
   }
 }
 
+const MC_DASH_STATES = {
+  offline: ["bad", "Offline"],
+  starting: ["warn", "Starting"],
+  online: ["ok", "Online"],
+  stopping: ["warn", "Stopping"],
+  "agent-offline": ["muted", "PC unreachable"],
+  "not-configured": ["muted", "Not set up"],
+};
+
+function renderMinecraft(mc) {
+  const pill = $("mc-dash-state");
+  if (!mc || !pill) return;
+  $("mc-dash-name").textContent = mc.name || "Main PC";
+  const state = mc.state in MC_DASH_STATES ? mc.state : "agent-offline";
+  const [cls, label] = MC_DASH_STATES[state];
+  setPill(pill, cls, label);
+  let note = "";
+  if (state === "online") {
+    const count = `${mc.player_count ?? 0}${mc.max_players ? ` / ${mc.max_players}` : ""} players`;
+    note = mc.players && mc.players.length ? `${count} · ${mc.players.join(", ")}` : count;
+  } else if (state === "agent-offline") {
+    note = "Agent not answering";
+  }
+  $("mc-dash-note").textContent = note;
+}
+
 function renderAlerts(alerts) {
   const list = $("alerts");
   list.innerHTML = "";
@@ -70,6 +96,10 @@ function renderAlerts(alerts) {
 async function refresh() {
   try {
     const res = await fetch("/api/stats", { cache: "no-store" });
+    if (res.status === 401 || res.status === 403) {
+      window.location.href = res.status === 401 ? "/login" : "/minecraft";
+      return;
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
 
@@ -102,6 +132,7 @@ async function refresh() {
       : "No answer from 1.1.1.1";
 
     renderServices(data.services);
+    renderMinecraft(data.minecraft);
     renderAlerts(data.alerts);
   } catch (err) {
     setPill($("overall"), "bad", "No data");

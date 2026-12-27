@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Homelab Control</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="auth-body">
+  <main class="auth-card">
+    <p class="auth-kicker">Homelab Control</p>
+    <h1 class="auth-title">Sign in</h1>
+    <p class="auth-sub">Enter your account to open the control panel.</p>
+
+    {% if error %}
+    <p class="auth-error" role="alert">{{ error }}</p>
+    {% endif %}
+
+    <form class="auth-form" method="post" action="{{ url_for('login') }}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label class="auth-label" for="username">User name</label>
+      <input class="input" id="username" name="username" autocomplete="username"
+             autocapitalize="none" spellcheck="false" required autofocus>
+      <label class="auth-label" for="password">Password</label>
+      <input class="input" id="password" name="password" type="password"
+             autocomplete="current-password" required>
+      <button class="btn btn-ok auth-btn" type="submit">Sign in</button>
+    </form>
+
+    <p class="auth-foot">Private homelab panel</p>
+  </main>
+</body>
+</html>

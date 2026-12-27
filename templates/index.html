@@ -11,7 +11,11 @@
     <header class="panel-head">
       <div>
         <h1>Homelab Control</h1>
-        <p class="host"><span id="host">zero2w</span> · <span id="clock">--:--:--</span> · <a class="nav-link" href="/minecraft">Minecraft panel</a></p>
+        <p class="host">
+          <span id="host">zero2w</span> · <span id="clock">--:--:--</span> ·
+          <a class="nav-link" href="/minecraft">Minecraft panel</a>
+          {% if signed_in %} · <span>{{ user }}</span> · <a class="nav-link" href="/logout">Log out</a>{% endif %}
+        </p>
       </div>
       <span class="pill pill-lg" id="overall">Connecting</span>
     </header>
@@ -58,6 +62,19 @@
           <span class="pill pill-muted" data-unit="{{ service.unit }}">Checking</span>
         </li>
         {% endfor %}
+      </ul>
+    </section>
+
+    <section class="block">
+      <h2>Minecraft</h2>
+      <ul class="rows">
+        <li class="row">
+          <span class="row-name">
+            <span id="mc-dash-name">Main PC</span>
+            <span class="row-note" id="mc-dash-note"></span>
+          </span>
+          <a class="pill pill-muted" id="mc-dash-state" href="/minecraft">Checking</a>
+        </li>
       </ul>
     </section>
 

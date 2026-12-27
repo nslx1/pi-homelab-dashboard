@@ -9,6 +9,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -21,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import psutil
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 
 app = Flask(__name__)
 
@@ -55,31 +56,79 @@ DEFAULT_MINECRAFT = {
 }
 
 
-DEFAULT_PANEL_PASSWORD = ""  # empty = no login (LAN and Tailscale only)
+DEFAULT_PANEL_PASSWORD = ""  # old single-password setting, still supported
+DEFAULT_ACCOUNTS: dict = {}  # user name -> {"password": "...", "role": "admin" or "starter"}
 
 
-def load_config() -> tuple[list, list, dict, dict, str]:
+def clean_accounts(accounts) -> dict:
+    """Keep only accounts that have a password. A missing or odd role becomes starter."""
+    clean: dict = {}
+    for name, item in dict(accounts or {}).items():
+        item = item or {}
+        password = str(item.get("password", "") or "")
+        if not password:
+            continue
+        role = str(item.get("role", "admin") or "admin").lower()
+        clean[str(name)] = {"password": password, "role": role if role in ("admin", "starter") else "starter"}
+    return clean
+
+
+def load_config() -> tuple[list, list, dict, dict, dict]:
     """Read config.py next to this file. Use the defaults if it is missing."""
     try:
         import config as user_config
     except ImportError:
-        return DEFAULT_SERVICES, DEFAULT_LINKS, DEFAULT_THRESHOLDS, DEFAULT_MINECRAFT, DEFAULT_PANEL_PASSWORD
+        return DEFAULT_SERVICES, DEFAULT_LINKS, DEFAULT_THRESHOLDS, DEFAULT_MINECRAFT, {}
+    accounts = clean_accounts(getattr(user_config, "ACCOUNTS", None))
+    if not accounts:
+        password = str(getattr(user_config, "PANEL_PASSWORD", DEFAULT_PANEL_PASSWORD) or "")
+        if password:
+            accounts = {"admin": {"password": password, "role": "admin"}}
     return (
         getattr(user_config, "SERVICES", DEFAULT_SERVICES),
         getattr(user_config, "LINKS", DEFAULT_LINKS),
         getattr(user_config, "THRESHOLDS", DEFAULT_THRESHOLDS),
         {**DEFAULT_MINECRAFT, **getattr(user_config, "MINECRAFT", {})},
-        str(getattr(user_config, "PANEL_PASSWORD", DEFAULT_PANEL_PASSWORD) or ""),
+        accounts,
     )
 
 
-SERVICES, LINKS, THRESHOLDS, MINECRAFT, PANEL_PASSWORD = load_config()
+SERVICES, LINKS, THRESHOLDS, MINECRAFT, ACCOUNTS = load_config()
+
+
+def load_secret_key() -> str:
+    """Keep one random key on disk so logins survive a restart."""
+    env_key = os.environ.get("DASH_SECRET", "")
+    if env_key:
+        return env_key
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".session_secret")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            key = handle.read().strip()
+        if key:
+            return key
+    except OSError:
+        pass
+    key = secrets.token_hex(32)
+    try:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(key)
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return key
+
+
+app.secret_key = load_secret_key()
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 DISK_PATH = "/" if os.name == "posix" else "C:\\"
 
 CACHE_SECONDS = 2.0
 _cache = {"ts": 0.0, "data": None}
 _cache_lock = threading.Lock()
+_mc_cache = {"ts": 0.0, "data": None}
 
 ALERT_HISTORY: deque = deque(maxlen=12)
 _alert_state: dict[str, bool] = {}
@@ -330,6 +379,7 @@ def collect() -> dict:
         "services": services,
         "alerts": alerts,
         "down": down,
+        "minecraft": mc_summary(),
     }
 
 
@@ -350,6 +400,32 @@ def stats() -> dict:
 
 def mc_configured() -> bool:
     return bool(MINECRAFT.get("enabled") and MINECRAFT.get("agent_url"))
+
+
+def mc_summary() -> dict:
+    """Short Minecraft status for the dashboard. Cached for 5 seconds."""
+    now = time.monotonic()
+    if _mc_cache["data"] is not None and now - _mc_cache["ts"] < 5.0:
+        return _mc_cache["data"]
+    name = MINECRAFT.get("name", "Main PC")
+    data: dict = {"configured": False, "name": name, "state": "not-configured", "players": [], "player_count": 0, "max_players": None, "last_error": None}
+    if mc_configured():
+        result = mc_request("/status", timeout=1.5)
+        if result["ok"]:
+            body = result["data"]
+            data = {
+                "configured": True,
+                "name": name,
+                "state": body.get("state", "offline"),
+                "players": body.get("players", []),
+                "player_count": body.get("player_count", 0),
+                "max_players": body.get("max_players"),
+                "last_error": body.get("last_error"),
+            }
+        else:
+            data = {"configured": True, "name": name, "state": "agent-offline", "players": [], "player_count": 0, "max_players": None, "last_error": result.get("message", "")}
+    _mc_cache.update(ts=now, data=data)
+    return data
 
 
 def mc_request(path: str, payload: dict | None = None, timeout: float = 5.0) -> dict:
@@ -382,23 +458,70 @@ def mc_request(path: str, payload: dict | None = None, timeout: float = 5.0) -> 
         return {"ok": False, "error": "unreachable", "message": f"Cannot reach the agent: {err}"}
 
 
+# --------------------------------------------------------------------------
+# Login and accounts
+# --------------------------------------------------------------------------
+
+
+def current_user() -> str | None:
+    user = session.get("user")
+    if user and user in ACCOUNTS:
+        return user
+    return None
+
+
+def current_role() -> str:
+    """Role of the logged-in user. With no accounts set, everyone is admin."""
+    user = current_user()
+    if user:
+        return ACCOUNTS[user].get("role", "admin")
+    return "admin" if not ACCOUNTS else ""
+
+
+def is_admin() -> bool:
+    return current_role() == "admin"
+
+
 @app.before_request
-def require_password():
-    """Ask for the panel password when PANEL_PASSWORD is set in config.py."""
-    if not PANEL_PASSWORD:
+def require_login():
+    """Send visitors to the login page when ACCOUNTS (or PANEL_PASSWORD) is set."""
+    if not ACCOUNTS:
         return None
-    auth = request.authorization
-    if (
-        auth
-        and hmac.compare_digest(str(auth.username or ""), "admin")
-        and hmac.compare_digest(str(auth.password or ""), PANEL_PASSWORD)
-    ):
+    path = request.path
+    if path in ("/login", "/logout") or path.startswith("/static/"):
         return None
-    return Response(
-        "Login required.\n",
-        401,
-        {"WWW-Authenticate": 'Basic realm="Homelab", charset="UTF-8"'},
-    )
+    if not current_user():
+        if path.startswith(("/api/", "/minecraft/api/")):
+            return jsonify({"ok": False, "message": "Login required."}), 401
+        return redirect(url_for("login", next=path))
+    return None
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not ACCOUNTS:
+        return redirect(url_for("index"))
+    next_path = request.values.get("next", "/")
+    if not next_path.startswith("/") or next_path.startswith("//"):
+        next_path = "/"
+    error = None
+    if request.method == "POST":
+        name = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        account = ACCOUNTS.get(name)
+        if account and hmac.compare_digest(account["password"], password):
+            session.clear()
+            session["user"] = name
+            target = next_path if account.get("role", "admin") == "admin" else "/minecraft"
+            return redirect(target)
+        error = "Wrong user name or password."
+    return render_template("login.html", error=error, next=next_path), (401 if error else 200)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login") if ACCOUNTS else url_for("index"))
 
 
 # --------------------------------------------------------------------------
@@ -408,17 +531,27 @@ def require_password():
 
 @app.route("/")
 def index():
-    return render_template("index.html", services=SERVICES, links=LINKS)
+    if not is_admin():
+        return redirect(url_for("minecraft"))
+    return render_template("index.html", services=SERVICES, links=LINKS, signed_in=bool(ACCOUNTS), user=current_user() or "")
 
 
 @app.route("/api/stats")
 def api_stats():
+    if not is_admin():
+        return jsonify({"ok": False, "message": "Not allowed for your account."}), 403
     return jsonify(stats())
 
 
 @app.route("/minecraft")
 def minecraft():
-    return render_template("minecraft.html", mc=MINECRAFT)
+    return render_template(
+        "minecraft.html",
+        mc=MINECRAFT,
+        role=current_role() or "admin",
+        signed_in=bool(ACCOUNTS),
+        user=current_user() or "",
+    )
 
 
 @app.route("/minecraft/api/status")
@@ -465,6 +598,8 @@ def minecraft_action(action: str):
         return jsonify({"ok": False, "message": "Unknown action."}), 404
     if not mc_from_panel():
         return jsonify({"ok": False, "message": "Request rejected. Use the buttons on the Minecraft panel."}), 403
+    if not is_admin() and action not in ("start", "restart"):
+        return jsonify({"ok": False, "message": "Your account can only start or restart the server."}), 403
     payload: dict = {}
     if action == "command":
         body = request.get_json(silent=True) or {}
@@ -475,6 +610,9 @@ def minecraft_action(action: str):
         return jsonify({"ok": False, "message": result.get("message", "The agent is not reachable.")}), code
     data = result["data"]
     ok = bool(data.get("ok", True))
+    # The state just changed. Make the next status read fresh.
+    _mc_cache.update(ts=0.0, data=None)
+    _cache.update(ts=0.0, data=None)
     return jsonify({"ok": ok, "message": data.get("message", ""), "state": data.get("state", "")}), (200 if ok else 409)
 
 

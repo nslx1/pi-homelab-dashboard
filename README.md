@@ -1,7 +1,9 @@
 # Pi Homelab Dashboard
 
 Small Flask dashboard for a Raspberry Pi. It shows CPU, RAM, storage,
-temperature, uptime, network, service status, recent alerts and quick links.
+temperature, uptime, network, service status, Minecraft server status,
+recent alerts and quick links. An optional sign-in page and accounts protect
+it when you publish it.
 
 Tested on Raspberry Pi OS. Works on any Linux with `psutil`.
 
@@ -51,6 +53,20 @@ sudo systemctl restart pi-dashboard
   service that runs under `systemctl --user`.
 - `LINKS` — the buttons at the bottom of the page.
 - `THRESHOLDS` — the limits that raise an alert.
+- `MINECRAFT` — the Minecraft panel (see the section below).
+- `ACCOUNTS` — logins and what each one may do:
+
+  ```python
+  ACCOUNTS = {
+      "admin":   {"password": "long password one", "role": "admin"},
+      "starter": {"password": "long password two", "role": "starter"},
+  }
+  ```
+
+  `admin` can do everything. `starter` can open only `/minecraft`, and can
+  only start and restart the server. The old `PANEL_PASSWORD` still works
+  for one `admin` login when `ACCOUNTS` is empty. With both empty there is
+  no login at all.
 
 A service name that does not exist on the Pi shows as **Not installed** and
 does not make the pill say **Degraded**. Only a real unit that is stopped or
@@ -103,25 +119,35 @@ the console fills with the server output. The pill says **Starting**, then
 ### What the page can do
 
 - Show the state: Offline, Starting, Online, Stopping.
+- Show who is online (`x / max` players, names), uptime, MOTD, port and world.
 - Start, stop and restart the server.
-- Show who is online (read from the `joined the game` log lines).
+- Quick buttons: Save world, Clear weather, Set day, List players.
 - Send a console command and read the last 200 log lines.
+- Show the last error when a start fails.
+
+A `starter` account sees the same page without Stop, the quick buttons and
+the command box. The server refuses those actions for that account too.
+
+The main dashboard also has a **Minecraft** row with the same state pill.
 
 ### Make the panel public (any browser, any network)
 
 Tailscale Funnel gives the panel a public HTTPS address. Do these steps in
 order.
 
-1. On the Pi, set a long password in `config.py`:
+1. On the Pi, set accounts in `config.py` (or one `PANEL_PASSWORD`):
 
    ```python
-   PANEL_PASSWORD = "a long password you choose"
+   ACCOUNTS = {
+       "admin": {"password": "long password one", "role": "admin"},
+   }
    ```
 
    Then run `sudo systemctl restart pi-dashboard`.
 
-   **Check:** `curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/`
-   on the Pi prints `401`. Without the password, your browser prints `401`.
+   **Check:** `curl -s -o /dev/null -w "%{http_code}\n"`
+   `http://127.0.0.1:8080/minecraft` on the Pi prints `302`. A browser shows
+   the sign-in page.
 
 2. Turn on Funnel:
 
@@ -136,8 +162,9 @@ order.
 3. **Check:** `sudo tailscale funnel status` shows
    `https://zero2w.<your-tailnet>.ts.net` -> `127.0.0.1:8080`.
 
-4. Open that address in any browser, on any network. The browser asks for
-   user `admin` and your password. The Minecraft page is at `/minecraft`.
+4. Open that address in any browser, on any network. You get the sign-in
+   page. Log in with an account from `ACCOUNTS`. The Minecraft page is at
+   `/minecraft`.
 
 5. To take it off the internet: `sudo tailscale funnel reset`.
 
@@ -155,8 +182,9 @@ panel to `--https=8443`.
 - Start, stop, restart and console commands need the request to come from the
   panel. A post from another web page is refused (HTTP 403), so a page open in
   another tab cannot press the buttons.
-- With `PANEL_PASSWORD` empty the dashboard has no login. Keep it on your
-  LAN or tailnet only, or set the password before you publish it.
+- With `ACCOUNTS` and `PANEL_PASSWORD` both empty the dashboard has no
+  login. Keep it on your LAN or tailnet only, or set accounts before you
+  publish it.
 - To let friends join from outside, use playit.gg or port forwarding on the
   PC. This panel does not do that.
 

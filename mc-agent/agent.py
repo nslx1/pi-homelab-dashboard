@@ -65,6 +65,8 @@ class MCServer:
         self.players: list[str] = []
         self.last_error: str | None = None
         self.logs: deque[str] = deque(maxlen=int(cfg.get("log_lines", 500)))
+        self._info: dict | None = None
+        self._info_mtime: float | None = None
 
     # -- helpers ----------------------------------------------------------
 
@@ -87,10 +89,42 @@ class MCServer:
             command = [command]
         return [str(part) for part in command]
 
+    def server_info(self) -> dict:
+        """Read server.properties: MOTD, max players, port, level name."""
+        path = os.path.join(self._server_dir(), "server.properties")
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            return {}
+        if self._info is not None and self._info_mtime == mtime:
+            return self._info
+        props: dict[str, str] = {}
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    key, _, value = line.partition("=")
+                    props[key.strip()] = value.strip()
+        except OSError:
+            return {}
+        motd = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), props.get("motd", ""))
+        info: dict = {"motd": motd, "level_name": props.get("level-name", "")}
+        for key, name in (("max-players", "max_players"), ("server-port", "port")):
+            try:
+                info[name] = int(props.get(key, ""))
+            except ValueError:
+                info[name] = None
+        self._info = info
+        self._info_mtime = mtime
+        return info
+
     # -- queries ----------------------------------------------------------
 
     def status(self) -> dict:
         with self.lock:
+            info = self.server_info()
             return {
                 "state": self.state,
                 "since": round(self.state_since),
@@ -98,6 +132,10 @@ class MCServer:
                 "player_count": len(self.players),
                 "pid": self.proc.pid if self.proc else None,
                 "last_error": self.last_error,
+                "motd": info.get("motd", ""),
+                "max_players": info.get("max_players"),
+                "port": info.get("port"),
+                "level_name": info.get("level_name", ""),
             }
 
     def tail(self, count: int) -> list[str]:

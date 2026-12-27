@@ -1,3 +1,5 @@
+venv/
 .venv/
 __pycache__/
-*.pyc
+.session_secret
+mc-agent/config.json

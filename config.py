@@ -66,8 +66,15 @@ MINECRAFT = {
 # --------------------------------------------------------------------------
 # Login for the whole dashboard
 # --------------------------------------------------------------------------
-# Empty: no login. That is fine on your LAN or tailnet only.
-# Set a long password before you publish the page with Tailscale Funnel
-# (see README, "Make the panel public"). The user name is "admin".
+# Accounts: user name -> password and role.
+#   "admin"   - everything: dashboard, Minecraft page, stop, console
+#   "starter" - only the Minecraft page; can start and restart, nothing else
+# Leave ACCOUNTS empty to use the old single PANEL_PASSWORD (user "admin").
+# Leave PANEL_PASSWORD empty too for no login (LAN and tailnet only).
+
+ACCOUNTS = {
+    # "admin": {"password": "a long password", "role": "admin"},
+    # "starter": {"password": "another long password", "role": "starter"},
+}
 
 PANEL_PASSWORD = ""

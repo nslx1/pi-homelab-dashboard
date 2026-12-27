@@ -11,7 +11,11 @@
     <header class="panel-head">
       <div>
         <h1>Minecraft Server</h1>
-        <p class="host"><span id="mc-name">{{ mc.name }}</span> · <a class="nav-link" href="/">← Dashboard</a></p>
+        <p class="host">
+          <span id="mc-name">{{ mc.name }}</span>
+          {% if role == 'admin' %} · <a class="nav-link" href="/">← Dashboard</a>{% endif %}
+          {% if signed_in %} · <span>{{ user }}</span> · <a class="nav-link" href="/logout">Log out</a>{% endif %}
+        </p>
       </div>
       <span class="pill pill-lg pill-muted" id="mc-state">Connecting</span>
     </header>
@@ -29,6 +33,8 @@
       </div>
     </section>
 
+    <p class="note mc-about" id="mc-about">&nbsp;</p>
+
     <section class="block" id="mc-setup" hidden>
       <h2>Not set up</h2>
       <p class="note">
@@ -42,13 +48,26 @@
       <div class="mc-actions">
         <button class="btn btn-ok" id="btn-start" type="button">Start</button>
         <button class="btn" id="btn-restart" type="button">Restart</button>
+        {% if role == 'admin' %}
         <button class="btn btn-bad" id="btn-stop" type="button">Stop</button>
+        {% endif %}
+      </div>
+
+      {% if role == 'admin' %}
+      <div class="quick-row" id="quick-row">
+        <button class="btn btn-sm" type="button" data-cmd="save-all flush">Save world</button>
+        <button class="btn btn-sm" type="button" data-cmd="weather clear">Clear weather</button>
+        <button class="btn btn-sm" type="button" data-cmd="time set day">Set day</button>
+        <button class="btn btn-sm" type="button" data-cmd="list">List players</button>
       </div>
       <form class="cmd-row" id="cmd-form">
         <input class="input" id="cmd-input" type="text" placeholder="Console command, for example: say hello"
                autocomplete="off" maxlength="200">
         <button class="btn" type="submit" id="btn-send">Send</button>
       </form>
+      {% else %}
+      <p class="note">Your account can start and restart the server. The console and Stop are for the admin account.</p>
+      {% endif %}
       <p class="note" id="mc-message" role="status"></p>
     </section>
 
@@ -57,6 +76,7 @@
       <pre class="console" id="mc-console">No output yet.</pre>
     </section>
   </main>
+  <script>const MC_ROLE = {{ role | tojson }};</script>
   <script src="{{ url_for('static', filename='minecraft.js') }}"></script>
 </body>
 </html>
