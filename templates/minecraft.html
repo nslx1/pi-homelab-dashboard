@@ -10,7 +10,7 @@
   <main class="panel">
     <header class="panel-head">
       <div>
-        <h1>Minecraft Server</h1>
+        <h1>Minecraft Servers</h1>
         <p class="host">
           <span id="mc-name">{{ mc.name }}</span>
           {% if role == 'admin' %} · <a class="nav-link" href="/">← Dashboard</a>{% endif %}
@@ -19,6 +19,10 @@
       </div>
       <span class="pill pill-lg pill-muted" id="mc-state">Connecting</span>
     </header>
+
+    <section class="block" id="mc-tabs-block" hidden>
+      <div class="mc-tabs" id="mc-tabs" role="tablist" aria-label="Servers"></div>
+    </section>
 
     <section class="grid">
       <div class="metric">
@@ -34,6 +38,7 @@
     </section>
 
     <p class="note mc-about" id="mc-about">&nbsp;</p>
+    <p class="note mc-about" id="mc-file">&nbsp;</p>
 
     <section class="block" id="mc-setup" hidden>
       <h2>Not set up</h2>
@@ -43,7 +48,14 @@
       </p>
     </section>
 
-    <section class="block">
+    <section class="block" id="mc-empty" hidden>
+      <h2>No servers yet</h2>
+      <p class="note">
+        Use “Add a server” below and choose a .jar or .bat file to start your first server.
+      </p>
+    </section>
+
+    <section class="block" id="mc-controls-block">
       <h2>Controls</h2>
       <div class="mc-actions">
         <button class="btn btn-ok" id="btn-start" type="button">Start</button>
@@ -71,10 +83,62 @@
       <p class="note" id="mc-message" role="status"></p>
     </section>
 
+    {% if role == 'admin' %}
+    <section class="block">
+      <details class="fold" id="add-fold">
+        <summary>Add a server (jar or bat file)</summary>
+        <div class="fold-body">
+          <form class="form-grid" id="add-form" autocomplete="off">
+            <label class="field">Server name
+              <input class="input" id="add-name" name="name" type="text" maxlength="40" placeholder="For example: SMP" required>
+            </label>
+            <label class="field">Start file (.jar or .bat)
+              <input class="file-input" id="add-file" name="file" type="file" accept=".jar,.bat">
+            </label>
+            <p class="note">
+              A .jar file runs with Java. A .bat file runs as it is. You can add the file later too.
+            </p>
+            <label class="field">Memory in GB (for a jar file)
+              <input class="input" id="add-memory" name="memory" type="number" min="0.5" max="64" step="0.5" value="2">
+            </label>
+            <label class="field">Server folder on the PC (optional)
+              <input class="input" id="add-folder" name="folder" type="text" placeholder="Blank = new folder on the PC">
+            </label>
+            <label class="field">Start command (optional)
+              <input class="input" id="add-command" name="command" type="text" placeholder="Blank = use the file above">
+            </label>
+            <div class="mc-actions">
+              <button class="btn btn-ok" type="submit" id="btn-add">Add server</button>
+            </div>
+          </form>
+          <p class="note" id="add-message" role="status"></p>
+        </div>
+      </details>
+    </section>
+    {% endif %}
+
     <section class="block">
       <h2>Console</h2>
       <pre class="console" id="mc-console">No output yet.</pre>
     </section>
+
+    {% if role == 'admin' %}
+    <section class="block" id="mc-file-block">
+      <h2>File for <span id="mc-file-name">this server</span></h2>
+      <p class="note">
+        Upload a new .jar or .bat file to this server's folder on the PC. It becomes the start
+        file for the next start. Use this to change the server version, for example a newer Paper jar.
+      </p>
+      <form class="file-row" id="file-form">
+        <input class="file-input" id="file-input" name="file" type="file" accept=".jar,.bat" required>
+        <button class="btn btn-sm" type="submit" id="btn-upload">Upload file</button>
+      </form>
+      <p class="note" id="file-message" role="status"></p>
+      <div class="mc-actions">
+        <button class="btn btn-bad btn-sm" type="button" id="btn-remove">Remove this server from the panel</button>
+      </div>
+    </section>
+    {% endif %}
   </main>
   <script>const MC_ROLE = {{ role | tojson }};</script>
   <script src="{{ url_for('static', filename='minecraft.js') }}"></script>

@@ -9,7 +9,11 @@ const MC_STATES = {
   stopping: ["warn", "Stopping"],
   "agent-offline": ["muted", "PC unreachable"],
   "not-configured": ["muted", "Not set up"],
+  empty: ["muted", "No servers"],
 };
+
+let mcServers = [];
+let mcCurrent = "";
 
 function mcPill(el, cls, label) {
   el.textContent = label;
@@ -20,9 +24,13 @@ function mcPill(el, cls, label) {
   else el.classList.add("pill-muted");
 }
 
-function mcMessage(text) {
-  const el = mc$("mc-message");
+function mcSetText(id, text) {
+  const el = mc$(id);
   if (el) el.textContent = text || "";
+}
+
+function mcMessage(text) {
+  mcSetText("mc-message", text);
 }
 
 function mcUptime(seconds) {
@@ -35,9 +43,53 @@ function mcUptime(seconds) {
   return `${minutes}m`;
 }
 
-function mcButtons(state) {
-  const running = state === "online" || state === "starting";
-  mc$("btn-start").disabled = state !== "offline";
+function mcSelected() {
+  return mcServers.find((server) => server.id === mcCurrent) || null;
+}
+
+function mcSetUrlServer(id) {
+  const url = new URL(window.location.href);
+  if (id) url.searchParams.set("server", id);
+  else url.searchParams.delete("server");
+  window.history.replaceState(null, "", url);
+}
+
+function mcSelect(id) {
+  if (id === mcCurrent) return;
+  mcCurrent = id;
+  mcSetUrlServer(id);
+  mcMessage("");
+  mcSetText("file-message", "");
+  mc$("mc-console").textContent = "Loading console…";
+  refreshMcStatus();
+  refreshMcLogs();
+}
+
+function mcRenderTabs() {
+  const box = mc$("mc-tabs");
+  const block = mc$("mc-tabs-block");
+  box.innerHTML = "";
+  if (mcServers.length < 2) {
+    block.hidden = true;
+    return;
+  }
+  block.hidden = false;
+  for (const server of mcServers) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "mc-tab" + (server.id === mcCurrent ? " is-active" : "");
+    btn.textContent = server.name;
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", server.id === mcCurrent ? "true" : "false");
+    btn.addEventListener("click", () => mcSelect(server.id));
+    box.append(btn);
+  }
+}
+
+function mcButtons(state, server) {
+  const known = !!server;
+  const running = known && (state === "online" || state === "starting");
+  mc$("btn-start").disabled = !(known && state === "offline" && server.can_start);
   mc$("btn-restart").disabled = !running;
 
   const canUseAdmin = MC_ROLE === "admin";
@@ -53,6 +105,25 @@ function mcButtons(state) {
   });
 }
 
+function mcShowEmpty(data, configured, agentOff) {
+  const [cls, label] = !configured
+    ? MC_STATES["not-configured"]
+    : agentOff
+      ? MC_STATES["agent-offline"]
+      : MC_STATES.empty;
+  mcPill(mc$("mc-state"), cls, label);
+  mc$("mc-players").textContent = "–";
+  mc$("mc-player-names").textContent = "\u00a0";
+  mc$("mc-uptime").textContent = "–";
+  mc$("mc-since").textContent = agentOff ? "Agent not answering" : "\u00a0";
+  mc$("mc-about").textContent = "\u00a0";
+  mc$("mc-file").textContent = "\u00a0";
+  if (agentOff) mcMessage(data.message || "The agent on the PC is not answering.");
+  mcButtons("no-server", null);
+  const fileBlock = mc$("mc-file-block");
+  if (fileBlock) fileBlock.hidden = true;
+}
+
 async function refreshMcStatus() {
   try {
     const res = await fetch("/minecraft/api/status", { cache: "no-store" });
@@ -62,49 +133,80 @@ async function refreshMcStatus() {
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    const state = data.state in MC_STATES ? data.state : "agent-offline";
+    mc$("mc-name").textContent = data.name || "Main PC";
+    const configured = data.configured !== false;
+    const agentOff = configured && data.state === "agent-offline";
+    mcServers = configured && !agentOff ? data.servers || [] : [];
+
+    const wanted = new URLSearchParams(window.location.search).get("server") || mcCurrent;
+    mcCurrent = mcServers.some((s) => s.id === wanted) ? wanted : mcServers.length ? mcServers[0].id : "";
+    mcRenderTabs();
+
+    mc$("mc-setup").hidden = configured;
+    mc$("mc-empty").hidden = !(configured && !agentOff && mcServers.length === 0);
+
+    const server = mcSelected();
+    if (!server) {
+      mcShowEmpty(data, configured, agentOff);
+      return;
+    }
+
+    const state = server.state in MC_STATES ? server.state : "agent-offline";
     const [cls, label] = MC_STATES[state];
     mcPill(mc$("mc-state"), cls, label);
-    mc$("mc-name").textContent = data.name || "Main PC";
-    mc$("mc-setup").hidden = state !== "not-configured";
 
     const online = state === "online";
-    const max = data.max_players;
+    const max = server.max_players;
     if (online && max) {
-      mc$("mc-players").textContent = `${data.player_count ?? 0} / ${max}`;
+      mc$("mc-players").textContent = `${server.player_count ?? 0} / ${max}`;
     } else {
-      mc$("mc-players").textContent = online ? String(data.player_count ?? 0) : "–";
+      mc$("mc-players").textContent = online ? String(server.player_count ?? 0) : "–";
     }
     mc$("mc-player-names").textContent = online
-      ? (data.players && data.players.length ? data.players.join(", ") : "No players online")
+      ? server.players && server.players.length
+        ? server.players.join(", ")
+        : "No players online"
       : "\u00a0";
 
-    if ((online || state === "starting") && data.since) {
-      mc$("mc-uptime").textContent = mcUptime(Date.now() / 1000 - data.since);
-      mc$("mc-since").textContent = `Since ${new Date(data.since * 1000).toLocaleTimeString()}`;
+    if ((online || state === "starting") && server.since) {
+      mc$("mc-uptime").textContent = mcUptime(Date.now() / 1000 - server.since);
+      mc$("mc-since").textContent = `Since ${new Date(server.since * 1000).toLocaleTimeString()}`;
     } else {
       mc$("mc-uptime").textContent = "–";
-      mc$("mc-since").textContent = state === "agent-offline" ? "Agent not answering" : "\u00a0";
+      mc$("mc-since").textContent = "\u00a0";
     }
 
     const about = [];
-    if (data.motd) about.push(`MOTD: ${data.motd}`);
-    if (data.port) about.push(`Port ${data.port}`);
-    if (data.level_name) about.push(`World “${data.level_name}”`);
+    if (server.motd) about.push(`MOTD: ${server.motd}`);
+    if (server.port) about.push(`Port ${server.port}`);
+    if (server.level_name) about.push(`World “${server.level_name}”`);
     mc$("mc-about").textContent = about.length ? about.join(" · ") : "\u00a0";
+    mc$("mc-file").textContent = server.can_start
+      ? `Start: ${server.command}`
+      : "No start file yet. Upload a .jar or .bat file below.";
 
-    if (state === "agent-offline" && data.message) mcMessage(data.message);
-    else if (state === "offline" && data.last_error) mcMessage(`Last error: ${data.last_error}`);
-    mcButtons(state);
+    const fileBlock = mc$("mc-file-block");
+    if (fileBlock) {
+      fileBlock.hidden = false;
+      mcSetText("mc-file-name", server.name);
+      const busy = state === "online" || state === "starting" || state === "stopping";
+      mc$("btn-remove").disabled = busy;
+    }
+    if (state === "offline" && server.last_error) mcMessage(`Last error: ${server.last_error}`);
+    mcButtons(state, server);
   } catch (err) {
     mcPill(mc$("mc-state"), "muted", "No data");
-    mcButtons("agent-offline");
+    mcButtons("no-server", null);
   }
 }
 
 async function refreshMcLogs() {
+  if (!mcCurrent) {
+    mc$("mc-console").textContent = "No output yet.";
+    return;
+  }
   try {
-    const res = await fetch("/minecraft/api/logs", { cache: "no-store" });
+    const res = await fetch(`/minecraft/api/servers/${encodeURIComponent(mcCurrent)}/logs`, { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
     const box = mc$("mc-console");
@@ -118,10 +220,11 @@ async function refreshMcLogs() {
 }
 
 async function mcAction(action, body) {
+  if (!mcCurrent) return;
   try {
     const headers = { "X-Requested-With": "minecraft-panel" };
     if (body) headers["Content-Type"] = "application/json";
-    const res = await fetch(`/minecraft/api/${action}`, {
+    const res = await fetch(`/minecraft/api/servers/${encodeURIComponent(mcCurrent)}/${action}`, {
       method: "POST",
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -130,7 +233,7 @@ async function mcAction(action, body) {
       window.location.href = "/login";
       return;
     }
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (data.ok) mcMessage(data.message || "");
     else mcMessage(`Error: ${data.message || `HTTP ${res.status}`}`);
   } catch (err) {
@@ -164,6 +267,134 @@ if (cmdForm) {
     if (!command) return;
     input.value = "";
     mcAction("command", { command });
+  });
+}
+
+const fileForm = mc$("file-form");
+if (fileForm) {
+  fileForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!mcCurrent) return;
+    const input = mc$("file-input");
+    if (!input.files || !input.files.length) {
+      mcSetText("file-message", "Choose a .jar or .bat file first.");
+      return;
+    }
+    const form = new FormData();
+    form.append("file", input.files[0]);
+    const btn = mc$("btn-upload");
+    btn.disabled = true;
+    mcSetText("file-message", "Uploading…");
+    try {
+      const res = await fetch(`/minecraft/api/servers/${encodeURIComponent(mcCurrent)}/file`, {
+        method: "POST",
+        headers: { "X-Requested-With": "minecraft-panel" },
+        body: form,
+      });
+      if (res.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (data.ok) {
+        mcSetText("file-message", data.message || "File saved.");
+        input.value = "";
+      } else {
+        mcSetText("file-message", `Error: ${data.message || `HTTP ${res.status}`}`);
+      }
+    } catch (err) {
+      mcSetText("file-message", "Error: cannot reach the dashboard.");
+    }
+    btn.disabled = false;
+    refreshMcStatus();
+  });
+}
+
+const addForm = mc$("add-form");
+if (addForm) {
+  addForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = mc$("add-name").value.trim();
+    if (!name) {
+      mcSetText("add-message", "Type a name for the server.");
+      return;
+    }
+    const form = new FormData(addForm);
+    for (const key of ["folder", "command", "memory"]) {
+      if (!String(form.get(key) || "").trim()) form.delete(key);
+    }
+    const fileInput = mc$("add-file");
+    if (!fileInput.files || !fileInput.files.length) form.delete("file");
+    const btn = mc$("btn-add");
+    btn.disabled = true;
+    mcSetText("add-message", "Adding the server…");
+    try {
+      const res = await fetch("/minecraft/api/servers", {
+        method: "POST",
+        headers: { "X-Requested-With": "minecraft-panel" },
+        body: form,
+      });
+      if (res.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (data.ok) {
+        mcSetText("add-message", data.message || "Server added.");
+        addForm.reset();
+        mcMessage("");
+        if (data.id) {
+          mcCurrent = data.id;
+          mcSetUrlServer(data.id);
+          mc$("mc-console").textContent = "No output yet.";
+        }
+      } else {
+        mcSetText("add-message", `Error: ${data.message || `HTTP ${res.status}`}`);
+        if (data.id) {
+          mcCurrent = data.id;
+          mcSetUrlServer(data.id);
+        }
+      }
+    } catch (err) {
+      mcSetText("add-message", "Error: cannot reach the dashboard.");
+    }
+    btn.disabled = false;
+    refreshMcStatus();
+    refreshMcLogs();
+  });
+}
+
+const removeBtn = mc$("btn-remove");
+if (removeBtn) {
+  removeBtn.addEventListener("click", async () => {
+    const server = mcSelected();
+    if (!server) return;
+    if (!confirm(`Remove ${server.name} from the panel? Its files on the PC stay.`)) return;
+    removeBtn.disabled = true;
+    try {
+      const res = await fetch(`/minecraft/api/servers/${encodeURIComponent(server.id)}/remove`, {
+        method: "POST",
+        headers: { "X-Requested-With": "minecraft-panel" },
+      });
+      if (res.status === 401) {
+        window.location.href = "/login";
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (data.ok) {
+        mcCurrent = "";
+        mcSetUrlServer("");
+        mcMessage(data.message || "Server removed.");
+        mcSetText("file-message", "");
+      } else {
+        mcSetText("file-message", `Error: ${data.message || `HTTP ${res.status}`}`);
+      }
+    } catch (err) {
+      mcSetText("file-message", "Error: cannot reach the dashboard.");
+    }
+    removeBtn.disabled = false;
+    refreshMcStatus();
+    refreshMcLogs();
   });
 }
 

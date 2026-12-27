@@ -374,6 +374,118 @@ a.pill {
   font-size: 13.5px;
 }
 
+/* server tabs and admin forms on the minecraft page */
+.mc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mc-tab {
+  appearance: none;
+  cursor: pointer;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--dim);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mc-tab:hover {
+  color: var(--text);
+  border-color: #34343a;
+}
+
+.mc-tab.is-active {
+  color: var(--green);
+  border-color: var(--green-line);
+  background: var(--green-soft);
+}
+
+.fold {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.fold > summary {
+  cursor: pointer;
+  padding: 14px 16px;
+  font-size: 16px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary::before {
+  content: "+ ";
+  color: var(--green);
+}
+
+.fold[open] > summary::before {
+  content: "− ";
+}
+
+.fold[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+
+.fold-body {
+  padding: 14px 16px 16px;
+}
+
+.form-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.field .input {
+  width: 100%;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.form-grid .note {
+  margin: -4px 0 0;
+}
+
+.file-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #000000;
+  color: var(--dim);
+  font: inherit;
+  font-size: 14px;
+}
+
+.file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
 /* login page */
 .auth-body {
   min-height: 100vh;

@@ -7,8 +7,10 @@ Open on the Pi:  http://127.0.0.1:8080
 from __future__ import annotations
 
 import hmac
+import http.client
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -16,6 +18,7 @@ import subprocess
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +28,10 @@ import psutil
 from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 
 app = Flask(__name__)
+
+# Start files (.jar, .bat) go through this app to the agent on the PC.
+# The limit here is a little above the agent's 300 MB limit.
+app.config["MAX_CONTENT_LENGTH"] = 305 * 1024 * 1024
 
 # --------------------------------------------------------------------------
 # Settings you may want to change
@@ -402,28 +409,43 @@ def mc_configured() -> bool:
     return bool(MINECRAFT.get("enabled") and MINECRAFT.get("agent_url"))
 
 
+def mc_sid_ok(server_id: str) -> bool:
+    return bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", server_id or ""))
+
+
+def mc_first_id() -> str | None:
+    """Id of the first server on the PC, for the old routes without an id."""
+    result = mc_request("/servers", timeout=3)
+    if not result["ok"]:
+        return None
+    servers = result["data"].get("servers", [])
+    return servers[0].get("id") if servers else None
+
+
 def mc_summary() -> dict:
-    """Short Minecraft status for the dashboard. Cached for 5 seconds."""
+    """Short Minecraft status for the dashboard: one entry per server. Cached for 5 seconds."""
     now = time.monotonic()
     if _mc_cache["data"] is not None and now - _mc_cache["ts"] < 5.0:
         return _mc_cache["data"]
     name = MINECRAFT.get("name", "Main PC")
-    data: dict = {"configured": False, "name": name, "state": "not-configured", "players": [], "player_count": 0, "max_players": None, "last_error": None}
+    data: dict = {"configured": False, "name": name, "state": "not-configured", "servers": []}
     if mc_configured():
-        result = mc_request("/status", timeout=1.5)
+        result = mc_request("/servers", timeout=1.5)
         if result["ok"]:
-            body = result["data"]
-            data = {
-                "configured": True,
-                "name": name,
-                "state": body.get("state", "offline"),
-                "players": body.get("players", []),
-                "player_count": body.get("player_count", 0),
-                "max_players": body.get("max_players"),
-                "last_error": body.get("last_error"),
-            }
+            keys = ("id", "name", "state", "players", "player_count", "max_players", "last_error")
+            servers = [{key: item.get(key) for key in keys} for item in result["data"].get("servers", [])]
+            states = [item["state"] for item in servers]
+            if not servers:
+                overall = "empty"
+            elif any(state == "online" for state in states):
+                overall = "online"
+            elif any(state in ("starting", "stopping") for state in states):
+                overall = "starting"
+            else:
+                overall = "offline"
+            data = {"configured": True, "name": name, "state": overall, "servers": servers}
         else:
-            data = {"configured": True, "name": name, "state": "agent-offline", "players": [], "player_count": 0, "max_players": None, "last_error": result.get("message", "")}
+            data = {"configured": True, "name": name, "state": "agent-offline", "servers": [], "message": result.get("message", "")}
     _mc_cache.update(ts=now, data=data)
     return data
 
@@ -456,6 +478,49 @@ def mc_request(path: str, payload: dict | None = None, timeout: float = 5.0) -> 
         }
     except (urllib.error.URLError, OSError, ValueError) as err:
         return {"ok": False, "error": "unreachable", "message": f"Cannot reach the agent: {err}"}
+
+
+def mc_upload(server_id: str, filename: str, stream) -> dict:
+    """Send one uploaded file (.jar or .bat) to the agent. It saves it on the PC."""
+    if not mc_configured():
+        return {"ok": False, "message": "Minecraft is not set up in config.py."}
+    parsed = urllib.parse.urlsplit(str(MINECRAFT["agent_url"]))
+    conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+    try:
+        stream.seek(0, os.SEEK_END)
+        size = stream.tell()
+        stream.seek(0)
+    except (OSError, AttributeError):
+        return {"ok": False, "message": "Cannot read the uploaded file."}
+    if size <= 0:
+        return {"ok": False, "message": "The file is empty."}
+    path = f"/servers/{server_id}/file?name={urllib.parse.quote(filename, safe='')}"
+    conn = conn_cls(parsed.hostname, parsed.port, timeout=300)
+    try:
+        conn.putrequest("POST", path)
+        conn.putheader("X-Agent-Token", str(MINECRAFT.get("token", "")))
+        conn.putheader("Content-Type", "application/octet-stream")
+        conn.putheader("Content-Length", str(size))
+        conn.endheaders()
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            conn.send(chunk)
+        response = conn.getresponse()
+        body = response.read().decode("utf-8", errors="replace")
+        status = response.status
+    except (OSError, http.client.HTTPException) as err:
+        return {"ok": False, "message": f"Cannot send the file to the agent: {err}"}
+    finally:
+        conn.close()
+    try:
+        data = json.loads(body)
+    except ValueError:
+        data = {}
+    if status != 200 or not data.get("ok"):
+        return {"ok": False, "message": data.get("error") or data.get("message") or f"The agent returned HTTP {status}."}
+    return {"ok": True, "message": data.get("message", "File saved.")}
 
 
 # --------------------------------------------------------------------------
@@ -543,6 +608,7 @@ def api_stats():
     return jsonify(stats())
 
 
+
 @app.route("/minecraft")
 def minecraft():
     return render_template(
@@ -558,19 +624,11 @@ def minecraft():
 def minecraft_status():
     name = MINECRAFT.get("name", "Main PC")
     if not mc_configured():
-        return jsonify({"configured": False, "name": name, "state": "not-configured"})
-    result = mc_request("/status", timeout=3)
+        return jsonify({"configured": False, "name": name, "state": "not-configured", "servers": []})
+    result = mc_request("/servers", timeout=3)
     if not result["ok"]:
-        return jsonify({"configured": True, "name": name, "state": "agent-offline", "message": result.get("message", "")})
-    return jsonify({"configured": True, "name": name, **result["data"]})
-
-
-@app.route("/minecraft/api/logs")
-def minecraft_logs():
-    result = mc_request("/logs?lines=200", timeout=3)
-    if not result["ok"]:
-        return jsonify({"ok": False, "lines": [], "message": result.get("message", "")})
-    return jsonify({"ok": True, "lines": result["data"].get("lines", [])})
+        return jsonify({"configured": True, "name": name, "state": "agent-offline", "servers": [], "message": result.get("message", "")})
+    return jsonify({"configured": True, "name": name, "servers": result["data"].get("servers", [])})
 
 
 PANEL_HEADER = "X-Requested-With"
@@ -592,28 +650,162 @@ def mc_from_panel() -> bool:
     return True
 
 
-@app.route("/minecraft/api/<action>", methods=["POST"])
-def minecraft_action(action: str):
+def mc_clear_caches() -> None:
+    """The server list or a state just changed. Make the next read fresh."""
+    _mc_cache.update(ts=0.0, data=None)
+    _cache.update(ts=0.0, data=None)
+
+
+def mc_logs(server_id: str):
+    result = mc_request(f"/servers/{server_id}/logs?lines=200", timeout=3)
+    if not result["ok"]:
+        return jsonify({"ok": False, "lines": [], "message": result.get("message", "")})
+    return jsonify({"ok": True, "lines": result["data"].get("lines", [])})
+
+
+@app.route("/minecraft/api/servers/<server_id>/logs")
+def minecraft_server_logs(server_id: str):
+    if not mc_sid_ok(server_id):
+        return jsonify({"ok": False, "lines": [], "message": "Unknown server."}), 404
+    return mc_logs(server_id)
+
+
+@app.route("/minecraft/api/logs")
+def minecraft_logs():
+    """Logs of the first server. Kept for older links."""
+    server_id = mc_first_id()
+    if not server_id:
+        return jsonify({"ok": False, "lines": [], "message": "No server found."})
+    return mc_logs(server_id)
+
+
+def mc_run_action(server_id: str, action: str):
+    payload: dict = {}
+    if action == "command":
+        body = request.get_json(silent=True) or {}
+        payload = {"command": str(body.get("command", ""))}
+    result = mc_request(f"/servers/{server_id}/{action}", payload=payload, timeout=10)
+    if not result["ok"]:
+        code = 409 if result.get("status") == 409 else 502
+        return jsonify({"ok": False, "message": result.get("message", "The agent is not reachable.")}), code
+    data = result["data"]
+    ok = bool(data.get("ok", True))
+    mc_clear_caches()
+    return jsonify({"ok": ok, "message": data.get("message", ""), "state": data.get("state", "")}), (200 if ok else 409)
+
+
+@app.route("/minecraft/api/servers/<server_id>/<action>", methods=["POST"])
+def minecraft_server_action(server_id: str, action: str):
     if action not in ("start", "stop", "restart", "command"):
         return jsonify({"ok": False, "message": "Unknown action."}), 404
     if not mc_from_panel():
         return jsonify({"ok": False, "message": "Request rejected. Use the buttons on the Minecraft panel."}), 403
     if not is_admin() and action not in ("start", "restart"):
         return jsonify({"ok": False, "message": "Your account can only start or restart the server."}), 403
-    payload: dict = {}
-    if action == "command":
-        body = request.get_json(silent=True) or {}
-        payload = {"command": str(body.get("command", ""))}
-    result = mc_request(f"/{action}", payload=payload, timeout=10)
+    if not mc_sid_ok(server_id):
+        return jsonify({"ok": False, "message": "Unknown server."}), 404
+    return mc_run_action(server_id, action)
+
+
+@app.route("/minecraft/api/<action>", methods=["POST"])
+def minecraft_action(action: str):
+    """Actions on the first server. Kept for older links."""
+    if action not in ("start", "stop", "restart", "command"):
+        return jsonify({"ok": False, "message": "Unknown action."}), 404
+    if not mc_from_panel():
+        return jsonify({"ok": False, "message": "Request rejected. Use the buttons on the Minecraft panel."}), 403
+    if not is_admin() and action not in ("start", "restart"):
+        return jsonify({"ok": False, "message": "Your account can only start or restart the server."}), 403
+    server_id = mc_first_id()
+    if not server_id:
+        return jsonify({"ok": False, "message": "No server found."}), 404
+    return mc_run_action(server_id, action)
+
+
+def mc_admin_guard():
+    """Return an error response, or None when the request may go on."""
+    if not mc_from_panel():
+        return jsonify({"ok": False, "message": "Request rejected. Use the buttons on the Minecraft panel."}), 403
+    if not is_admin():
+        return jsonify({"ok": False, "message": "Only the admin account can add or change servers."}), 403
+    return None
+
+
+@app.route("/minecraft/api/servers", methods=["POST"])
+def minecraft_add_server():
+    blocked = mc_admin_guard()
+    if blocked:
+        return blocked
+    form = request.form
+    payload: dict = {"name": (form.get("name") or "").strip()}
+    folder = (form.get("folder") or "").strip()
+    if folder:
+        payload["dir"] = folder
+    command = (form.get("command") or "").strip()
+    if command:
+        payload["command"] = command
+    memory = (form.get("memory") or "").strip()
+    if memory:
+        try:
+            value = float(memory)
+        except ValueError:
+            return jsonify({"ok": False, "message": "Memory must be a number, for example 2."}), 400
+        if not 0.5 <= value <= 64:
+            return jsonify({"ok": False, "message": "Memory must be between 0.5 and 64 GB."}), 400
+        payload["memory_gb"] = value
+    result = mc_request("/servers", payload, timeout=15)
     if not result["ok"]:
         code = 409 if result.get("status") == 409 else 502
         return jsonify({"ok": False, "message": result.get("message", "The agent is not reachable.")}), code
-    data = result["data"]
-    ok = bool(data.get("ok", True))
-    # The state just changed. Make the next status read fresh.
-    _mc_cache.update(ts=0.0, data=None)
-    _cache.update(ts=0.0, data=None)
-    return jsonify({"ok": ok, "message": data.get("message", ""), "state": data.get("state", "")}), (200 if ok else 409)
+    server_id = str(result["data"].get("server", {}).get("id") or "")
+    message = result["data"].get("message", "Server added.")
+    upload = request.files.get("file")
+    if upload and upload.filename:
+        sent = mc_upload(server_id, upload.filename, upload.stream)
+        if sent["ok"]:
+            message = f"{message} {sent['message']}"
+        else:
+            mc_clear_caches()
+            return jsonify({"ok": False, "id": server_id, "message": f"{message} But the file did not upload: {sent['message']}"}), 409
+    mc_clear_caches()
+    return jsonify({"ok": True, "id": server_id, "message": message})
+
+
+@app.route("/minecraft/api/servers/<server_id>/file", methods=["POST"])
+def minecraft_upload_file(server_id: str):
+    blocked = mc_admin_guard()
+    if blocked:
+        return blocked
+    if not mc_sid_ok(server_id):
+        return jsonify({"ok": False, "message": "Unknown server."}), 404
+    upload = request.files.get("file")
+    if not upload or not upload.filename:
+        return jsonify({"ok": False, "message": "Choose a .jar or .bat file first."}), 400
+    sent = mc_upload(server_id, upload.filename, upload.stream)
+    if not sent["ok"]:
+        return jsonify({"ok": False, "message": sent["message"]}), 409
+    mc_clear_caches()
+    return jsonify({"ok": True, "message": sent["message"]})
+
+
+@app.route("/minecraft/api/servers/<server_id>/remove", methods=["POST"])
+def minecraft_remove_server(server_id: str):
+    blocked = mc_admin_guard()
+    if blocked:
+        return blocked
+    if not mc_sid_ok(server_id):
+        return jsonify({"ok": False, "message": "Unknown server."}), 404
+    result = mc_request(f"/servers/{server_id}/remove", payload={}, timeout=10)
+    if not result["ok"]:
+        code = 409 if result.get("status") == 409 else 502
+        return jsonify({"ok": False, "message": result.get("message", "The agent is not reachable.")}), code
+    mc_clear_caches()
+    return jsonify({"ok": True, "message": result["data"].get("message", "Server removed.")})
+
+
+@app.errorhandler(413)
+def too_large(_err):
+    return jsonify({"ok": False, "message": "The file is too large. The limit is about 300 MB."}), 413
 
 
 if __name__ == "__main__":

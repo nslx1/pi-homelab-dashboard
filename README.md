@@ -53,7 +53,8 @@ sudo systemctl restart pi-dashboard
   service that runs under `systemctl --user`.
 - `LINKS` — the buttons at the bottom of the page.
 - `THRESHOLDS` — the limits that raise an alert.
-- `MINECRAFT` — the Minecraft panel (see the section below).
+- `MINECRAFT` — the Minecraft panel (see below). Servers themselves are
+  added on the panel, not in this file.
 - `ACCOUNTS` — logins and what each one may do:
 
   ```python
@@ -124,11 +125,48 @@ the console fills with the server output. The pill says **Starting**, then
 - Quick buttons: Save world, Clear weather, Set day, List players.
 - Send a console command and read the last 200 log lines.
 - Show the last error when a start fails.
+- Track more than one server at once. Each server has its own tab with its own
+  state, controls and console.
+- Admin only: add a server with a .jar or .bat file, upload a new .jar or
+  .bat to the selected server, and remove a server from the panel.
 
-A `starter` account sees the same page without Stop, the quick buttons and
-the command box. The server refuses those actions for that account too.
+A `starter` account sees the same page without Stop, the quick buttons, the
+command box and the admin sections. It can switch tabs and start or restart
+any tracked server. The server refuses the other actions for that account too.
 
-The main dashboard also has a **Minecraft** row with the same state pill.
+The main dashboard also has a **Minecraft** section with one row per server.
+Press a row to open that server on the panel.
+
+### More servers and files (admin)
+
+The agent keeps the server list in `servers.json` next to `agent.py`. The old
+`server_dir` and `command` keys in `config.json` become the first server
+(`main`).
+
+To add a server, open **Add a server** on the Minecraft page and fill in:
+
+- **Server name** — for example `SMP` or `Creative`.
+- **Start file** — pick a `.jar` (runs with `java -Xms<memory>G -Xmx<memory>G
+  -jar <file> nogui`) or a `.bat` (runs with `cmd /c <file>`). You can also
+  add the file later.
+- **Memory in GB** — used for a jar file. The default is 2.
+- **Server folder on the PC** — blank makes a new folder
+  `mc-agent/servers/<id>`. Type a full path to use an existing folder.
+- **Start command** — optional. When it is set, the agent runs it as it is.
+
+**Add a jar or bat file** under the console uploads a file to the selected
+server's folder on the PC and makes it the start file for the next start. Use
+it to move a server to a newer Paper jar, or to replace a broken `start.bat`.
+
+**Remove this server from the panel** stops tracking the server. The files on
+the PC stay. Stop the server before you remove it.
+
+File rules: only `.jar` and `.bat` files, up to 300 MB each. The agent only
+takes the file name, never a path. A `.bat` runs on your PC with your user
+rights, so only give admin accounts to people you trust.
+
+Check: add a second server with a jar, press Start on its tab, and the
+console fills with output. The dashboard shows two rows, one per server.
 
 ### Make the panel public (any browser, any network)
 

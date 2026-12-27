@@ -5,5 +5,6 @@
   "server_dir": "server",
   "command": ["java", "-Xmx4G", "-Xms2G", "-jar", "server.jar", "nogui"],
   "stop_timeout": 30,
-  "log_lines": 500
+  "log_lines": 500,
+  "max_upload_mb": 300
 }
