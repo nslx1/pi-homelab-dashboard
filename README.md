@@ -141,8 +141,9 @@ A `starter` account sees the same page without Stop, the quick buttons, the
 command box and the admin sections. It can pick another server card and start
 or restart any tracked server. The server refuses the other actions for that account too.
 
-The main dashboard also has a **Minecraft** section with one row per server.
-Press a row to open that server on the panel.
+The main dashboard also has a **Minecraft** section with one card per server.
+Each card shows the state and the players. Press a card to open that server
+on the panel.
 
 ### More servers and files (admin)
 

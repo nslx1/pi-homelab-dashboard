@@ -53,24 +53,28 @@ const MC_DASH_STATES = {
   empty: ["muted", "No servers"],
 };
 
-function mcDashRow(name, note, cls, label, href) {
-  const li = document.createElement("li");
-  li.className = "row";
+function mcDashCard(name, notes, cls, label, href) {
+  const card = document.createElement(href ? "a" : "div");
+  if (href) card.href = href;
+  card.className = "mc-card" + (href ? "" : " is-static");
+  const top = document.createElement("span");
+  top.className = "mc-card-top";
   const nameEl = document.createElement("span");
-  nameEl.className = "row-name";
+  nameEl.className = "mc-card-name";
   nameEl.textContent = name;
-  if (note) {
-    const noteEl = document.createElement("span");
-    noteEl.className = "row-note";
-    noteEl.textContent = note;
-    nameEl.append(noteEl);
-  }
-  const pill = document.createElement(href ? "a" : "span");
-  pill.className = "pill pill-muted";
-  if (href) pill.href = href;
+  const pill = document.createElement("span");
+  pill.className = "pill pill-sm";
   setPill(pill, cls, label);
-  li.append(nameEl, pill);
-  return li;
+  top.append(nameEl, pill);
+  card.append(top);
+  for (const text of notes) {
+    if (!text) continue;
+    const meta = document.createElement("span");
+    meta.className = "mc-card-meta";
+    meta.textContent = text;
+    card.append(meta);
+  }
+  return card;
 }
 
 function renderMinecraft(mc) {
@@ -78,29 +82,32 @@ function renderMinecraft(mc) {
   if (!list) return;
   list.innerHTML = "";
   if (!mc || !mc.configured) {
-    list.append(mcDashRow("Minecraft", "Add MINECRAFT to config.py", "muted", "Not set up", null));
+    list.append(mcDashCard("Minecraft", ["Add MINECRAFT to config.py"], "muted", "Not set up", null));
     return;
   }
   if (mc.state === "agent-offline") {
-    list.append(mcDashRow(mc.name || "Main PC", "Agent not answering", "muted", "PC unreachable", null));
+    list.append(mcDashCard(mc.name || "Main PC", ["Agent not answering"], "muted", "PC unreachable", null));
     return;
   }
   const servers = mc.servers || [];
   if (!servers.length) {
-    list.append(mcDashRow(mc.name || "Main PC", "No servers yet", "muted", "No servers", "/minecraft"));
+    list.append(mcDashCard(mc.name || "Main PC", ["No servers yet"], "muted", "No servers", "/minecraft"));
     return;
   }
   for (const server of servers) {
     const state = server.state in MC_DASH_STATES ? server.state : "agent-offline";
     const [cls, label] = MC_DASH_STATES[state];
-    let note = "";
+    const notes = [];
     if (state === "online") {
-      const count = `${server.player_count ?? 0}${server.max_players ? ` / ${server.max_players}` : ""} players`;
-      note = server.players && server.players.length ? `${count} · ${server.players.join(", ")}` : count;
-    } else if (state === "offline" && server.last_error) {
-      note = "Last start failed";
+      const max = server.max_players;
+      notes.push(max ? `${server.player_count ?? 0} / ${max} players` : `${server.player_count ?? 0} players`);
+      if (server.players && server.players.length) notes.push(server.players.join(", "));
+    } else if (state === "starting" || state === "stopping") {
+      notes.push("Please wait…");
+    } else if (state === "offline") {
+      notes.push(server.last_error ? "No players · last start failed" : "No players");
     }
-    list.append(mcDashRow(server.name || "Server", note, cls, label, `/minecraft?server=${encodeURIComponent(server.id)}`));
+    list.append(mcDashCard(server.name || "Server", notes, cls, label, `/minecraft?server=${encodeURIComponent(server.id)}`));
   }
 }
 

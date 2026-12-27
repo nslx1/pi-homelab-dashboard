@@ -399,12 +399,22 @@ a.pill {
   color: var(--text);
   font: inherit;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
 }
 
 .mc-card:hover {
   border-color: #34343a;
   background: rgba(255, 255, 255, 0.05);
+}
+
+.mc-card.is-static {
+  cursor: default;
+}
+
+.mc-card.is-static:hover {
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .mc-card.is-active {
