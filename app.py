@@ -6,6 +6,7 @@ Open on the Pi:  http://127.0.0.1:8080
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import shutil
@@ -20,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import psutil
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 
 app = Flask(__name__)
 
@@ -54,21 +55,25 @@ DEFAULT_MINECRAFT = {
 }
 
 
-def load_config() -> tuple[list, list, dict, dict]:
+DEFAULT_PANEL_PASSWORD = ""  # empty = no login (LAN and Tailscale only)
+
+
+def load_config() -> tuple[list, list, dict, dict, str]:
     """Read config.py next to this file. Use the defaults if it is missing."""
     try:
         import config as user_config
     except ImportError:
-        return DEFAULT_SERVICES, DEFAULT_LINKS, DEFAULT_THRESHOLDS, DEFAULT_MINECRAFT
+        return DEFAULT_SERVICES, DEFAULT_LINKS, DEFAULT_THRESHOLDS, DEFAULT_MINECRAFT, DEFAULT_PANEL_PASSWORD
     return (
         getattr(user_config, "SERVICES", DEFAULT_SERVICES),
         getattr(user_config, "LINKS", DEFAULT_LINKS),
         getattr(user_config, "THRESHOLDS", DEFAULT_THRESHOLDS),
         {**DEFAULT_MINECRAFT, **getattr(user_config, "MINECRAFT", {})},
+        str(getattr(user_config, "PANEL_PASSWORD", DEFAULT_PANEL_PASSWORD) or ""),
     )
 
 
-SERVICES, LINKS, THRESHOLDS, MINECRAFT = load_config()
+SERVICES, LINKS, THRESHOLDS, MINECRAFT, PANEL_PASSWORD = load_config()
 
 DISK_PATH = "/" if os.name == "posix" else "C:\\"
 
@@ -375,6 +380,25 @@ def mc_request(path: str, payload: dict | None = None, timeout: float = 5.0) -> 
         }
     except (urllib.error.URLError, OSError, ValueError) as err:
         return {"ok": False, "error": "unreachable", "message": f"Cannot reach the agent: {err}"}
+
+
+@app.before_request
+def require_password():
+    """Ask for the panel password when PANEL_PASSWORD is set in config.py."""
+    if not PANEL_PASSWORD:
+        return None
+    auth = request.authorization
+    if (
+        auth
+        and hmac.compare_digest(str(auth.username or ""), "admin")
+        and hmac.compare_digest(str(auth.password or ""), PANEL_PASSWORD)
+    ):
+        return None
+    return Response(
+        "Login required.\n",
+        401,
+        {"WWW-Authenticate": 'Basic realm="Homelab", charset="UTF-8"'},
+    )
 
 
 # --------------------------------------------------------------------------

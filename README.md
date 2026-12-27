@@ -107,6 +107,44 @@ the console fills with the server output. The pill says **Starting**, then
 - Show who is online (read from the `joined the game` log lines).
 - Send a console command and read the last 200 log lines.
 
+### Make the panel public (any browser, any network)
+
+Tailscale Funnel gives the panel a public HTTPS address. Do these steps in
+order.
+
+1. On the Pi, set a long password in `config.py`:
+
+   ```python
+   PANEL_PASSWORD = "a long password you choose"
+   ```
+
+   Then run `sudo systemctl restart pi-dashboard`.
+
+   **Check:** `curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8080/`
+   on the Pi prints `401`. Without the password, your browser prints `401`.
+
+2. Turn on Funnel:
+
+   ```bash
+   sudo tailscale funnel --bg --https=443 8080
+   ```
+
+   The first time, Tailscale prints a link. Open the link and turn Funnel on
+   for the Pi. Also turn on HTTPS Certificates on the DNS page of the admin
+   console if they are off.
+
+3. **Check:** `sudo tailscale funnel status` shows
+   `https://zero2w.<your-tailnet>.ts.net` -> `127.0.0.1:8080`.
+
+4. Open that address in any browser, on any network. The browser asks for
+   user `admin` and your password. The Minecraft page is at `/minecraft`.
+
+5. To take it off the internet: `sudo tailscale funnel reset`.
+
+Anyone with the link can open the login page. The password stops strangers
+from pressing the buttons. If you later put Vaultwarden on port 443, move the
+panel to `--https=8443`.
+
 ### Limits
 
 - The Pi must reach the PC on your home network. Use the PC's LAN address

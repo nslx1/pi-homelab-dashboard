@@ -62,3 +62,12 @@ MINECRAFT = {
     "token": "change-me-to-a-long-random-token",
     "name": "Main PC",
 }
+
+# --------------------------------------------------------------------------
+# Login for the whole dashboard
+# --------------------------------------------------------------------------
+# Empty: no login. That is fine on your LAN or tailnet only.
+# Set a long password before you publish the page with Tailscale Funnel
+# (see README, "Make the panel public"). The user name is "admin".
+
+PANEL_PASSWORD = ""
