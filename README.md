@@ -56,6 +56,68 @@ A service name that does not exist on the Pi shows as **Not installed** and
 does not make the pill say **Degraded**. Only a real unit that is stopped or
 failed does that.
 
+## Minecraft server manager
+
+The page at `/minecraft` starts and stops a Minecraft server that runs on your
+main PC. The Pi only hosts the page. Your PC runs a small agent program that
+controls the server (folder `mc-agent`).
+
+### On the PC
+
+1. Install Java if it is not installed (`java -version`).
+2. Copy the `mc-agent` folder to the PC, for example to `C:\mc-agent`.
+3. In that folder, copy `config.example.json` to `config.json` and edit it:
+   - `token` — a long random string. Make one with
+     `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+   - `server_dir` — the folder with `server.jar` (use the full path).
+   - `command` — the Java command that starts the server. Change `-Xmx4G` to
+     fit your PC's RAM.
+4. Start the agent: `python agent.py`. Allow it through Windows Firewall on
+   private networks when Windows asks.
+5. Find the PC's address: run `ipconfig` and read the IPv4 address, for
+   example `192.168.68.20`.
+
+To start the agent after you log in, add it to Task Scheduler with trigger
+“At log on” and action `pythonw.exe C:\mc-agent\agent.py`.
+
+### On the Pi
+
+Edit `config.py`:
+
+```python
+MINECRAFT = {
+    "enabled": True,
+    "agent_url": "http://192.168.68.20:8765",
+    "token": "the same token as on the PC",
+    "name": "Main PC",
+}
+```
+
+Then run `sudo systemctl restart pi-dashboard` and open
+`http://zero2w:8080/minecraft`.
+
+**Check:** the pill says **Offline** and the Start button is on. Press Start and
+the console fills with the server output. The pill says **Starting**, then
+**Online** when the server prints `Done`.
+
+### What the page can do
+
+- Show the state: Offline, Starting, Online, Stopping.
+- Start, stop and restart the server.
+- Show who is online (read from the `joined the game` log lines).
+- Send a console command and read the last 200 log lines.
+
+### Limits
+
+- The Pi must reach the PC on your home network. Use the PC's LAN address
+  (`192.168.x.x`). A Tailscale address works only if Tailscale also runs on
+  the PC.
+- The token protects the agent port. Use a long token. Do not open port 8765
+  on your router.
+- The dashboard has no login. Keep it on your LAN or tailnet only.
+- To let friends join from outside, use playit.gg or port forwarding on the
+  PC. This panel does not do that.
+
 ## Notes
 
 - The page refreshes every 3 seconds from `/api/stats`.

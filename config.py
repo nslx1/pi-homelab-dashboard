@@ -43,3 +43,22 @@ THRESHOLDS = {
     "disk": 90,
     "temp": 75,
 }
+
+# --------------------------------------------------------------------------
+# Minecraft server manager (the server runs on your main PC)
+# --------------------------------------------------------------------------
+# Open http://<pi>:8080/minecraft to start, stop and watch the server.
+# The Pi only hosts the panel. Your PC runs the small agent program in the
+# mc-agent folder (see README, section "Minecraft server manager").
+#
+# agent_url: the PC's address on your home network and the agent port.
+#            On the PC run:  ipconfig   (look for IPv4 Address)
+# token:     the same long random string as in mc-agent/config.json
+# name:      shown at the top of the Minecraft panel
+
+MINECRAFT = {
+    "enabled": False,
+    "agent_url": "http://192.168.68.8:8765",
+    "token": "change-me-to-a-long-random-token",
+    "name": "Main PC",
+}

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Minecraft · Homelab Control</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main class="panel">
+    <header class="panel-head">
+      <div>
+        <h1>Minecraft Server</h1>
+        <p class="host"><span id="mc-name">{{ mc.name }}</span> · <a class="nav-link" href="/">← Dashboard</a></p>
+      </div>
+      <span class="pill pill-lg pill-muted" id="mc-state">Connecting</span>
+    </header>
+
+    <section class="grid">
+      <div class="metric">
+        <div class="label">Players</div>
+        <div class="value" id="mc-players">–</div>
+        <div class="sub" id="mc-player-names">&nbsp;</div>
+      </div>
+      <div class="metric">
+        <div class="label">Uptime</div>
+        <div class="value" id="mc-uptime">–</div>
+        <div class="sub" id="mc-since">&nbsp;</div>
+      </div>
+    </section>
+
+    <section class="block" id="mc-setup" hidden>
+      <h2>Not set up</h2>
+      <p class="note">
+        Add the <code>MINECRAFT</code> block to <code>config.py</code> on the Pi and restart
+        the dashboard. See the README, section “Minecraft server manager”.
+      </p>
+    </section>
+
+    <section class="block">
+      <h2>Controls</h2>
+      <div class="mc-actions">
+        <button class="btn btn-ok" id="btn-start" type="button">Start</button>
+        <button class="btn" id="btn-restart" type="button">Restart</button>
+        <button class="btn btn-bad" id="btn-stop" type="button">Stop</button>
+      </div>
+      <form class="cmd-row" id="cmd-form">
+        <input class="input" id="cmd-input" type="text" placeholder="Console command, for example: say hello"
+               autocomplete="off" maxlength="200">
+        <button class="btn" type="submit" id="btn-send">Send</button>
+      </form>
+      <p class="note" id="mc-message" role="status"></p>
+    </section>
+
+    <section class="block">
+      <h2>Console</h2>
+      <pre class="console" id="mc-console">No output yet.</pre>
+    </section>
+  </main>
+  <script src="{{ url_for('static', filename='minecraft.js') }}"></script>
+</body>
+</html>

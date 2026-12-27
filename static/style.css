@@ -259,10 +259,116 @@ h2 {
   color: var(--dimmer);
 }
 
+/* navigation link in the header line */
+.nav-link {
+  color: var(--dim);
+  text-decoration: none;
+  border-bottom: 1px solid var(--line);
+}
+
+.nav-link:hover {
+  color: var(--text);
+  border-bottom-color: #34343a;
+}
+
+/* minecraft panel */
+.note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--dimmer);
+}
+
+.note code {
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  color: var(--dim);
+}
+
+.mc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 14px;
+}
+
+.btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: #34343a;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn-ok:not(:disabled) {
+  color: var(--green);
+  border-color: var(--green-line);
+  background: var(--green-soft);
+}
+
+.btn-bad:not(:disabled) {
+  color: var(--red);
+  border-color: var(--red-line);
+  background: var(--red-soft);
+}
+
+.cmd-row {
+  display: flex;
+  gap: 10px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #000000;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+
+.input:focus {
+  outline: none;
+  border-color: #34343a;
+}
+
+.console {
+  margin: 8px 0 0;
+  padding: 14px;
+  height: 340px;
+  overflow: auto;
+  background: #000000;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #d4d4d8;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 @media (max-width: 720px) {
   body { padding: 12px; }
   .panel { padding: 18px; }
   .grid { grid-template-columns: 1fr; gap: 18px; }
   .value { font-size: 28px; }
   h1 { font-size: 18px; }
+  .cmd-row { flex-direction: column; }
+  .console { height: 260px; }
 }

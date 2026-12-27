@@ -1,0 +1,9 @@
+{
+  "bind": "0.0.0.0",
+  "port": 8765,
+  "token": "change-me-to-a-long-random-token",
+  "server_dir": "server",
+  "command": ["java", "-Xmx4G", "-Xms2G", "-jar", "server.jar", "nogui"],
+  "stop_timeout": 30,
+  "log_lines": 500
+}

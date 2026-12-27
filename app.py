@@ -6,18 +6,21 @@ Open on the Pi:  http://127.0.0.1:8080
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import socket
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import psutil
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
 
@@ -42,21 +45,30 @@ DEFAULT_LINKS = [
 
 DEFAULT_THRESHOLDS = {"cpu": 90, "mem": 90, "disk": 90, "temp": 75}
 
+# The Minecraft panel on /minecraft talks to the agent program on the main PC.
+DEFAULT_MINECRAFT = {
+    "enabled": False,
+    "agent_url": "",
+    "token": "",
+    "name": "Main PC",
+}
 
-def load_config() -> tuple[list, list, dict]:
+
+def load_config() -> tuple[list, list, dict, dict]:
     """Read config.py next to this file. Use the defaults if it is missing."""
     try:
         import config as user_config
     except ImportError:
-        return DEFAULT_SERVICES, DEFAULT_LINKS, DEFAULT_THRESHOLDS
+        return DEFAULT_SERVICES, DEFAULT_LINKS, DEFAULT_THRESHOLDS, DEFAULT_MINECRAFT
     return (
         getattr(user_config, "SERVICES", DEFAULT_SERVICES),
         getattr(user_config, "LINKS", DEFAULT_LINKS),
         getattr(user_config, "THRESHOLDS", DEFAULT_THRESHOLDS),
+        {**DEFAULT_MINECRAFT, **getattr(user_config, "MINECRAFT", {})},
     )
 
 
-SERVICES, LINKS, THRESHOLDS = load_config()
+SERVICES, LINKS, THRESHOLDS, MINECRAFT = load_config()
 
 DISK_PATH = "/" if os.name == "posix" else "C:\\"
 
@@ -327,6 +339,45 @@ def stats() -> dict:
 
 
 # --------------------------------------------------------------------------
+# Minecraft server manager (agent on the main PC)
+# --------------------------------------------------------------------------
+
+
+def mc_configured() -> bool:
+    return bool(MINECRAFT.get("enabled") and MINECRAFT.get("agent_url"))
+
+
+def mc_request(path: str, payload: dict | None = None, timeout: float = 5.0) -> dict:
+    """Call the Minecraft agent on the PC. Return {'ok': bool, ...}."""
+    if not mc_configured():
+        return {"ok": False, "error": "not-configured", "message": "Minecraft is not set up in config.py."}
+    url = str(MINECRAFT["agent_url"]).rstrip("/") + path
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method="GET" if data is None else "POST")
+    req.add_header("X-Agent-Token", str(MINECRAFT.get("token", "")))
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            return {"ok": True, "data": json.loads(response.read().decode("utf-8"))}
+    except urllib.error.HTTPError as err:
+        message = ""
+        try:
+            body = json.loads(err.read().decode("utf-8"))
+            message = body.get("error") or body.get("message") or ""
+        except (ValueError, OSError):
+            pass
+        return {
+            "ok": False,
+            "error": f"http-{err.code}",
+            "status": err.code,
+            "message": message or f"The agent returned HTTP {err.code}.",
+        }
+    except (urllib.error.URLError, OSError, ValueError) as err:
+        return {"ok": False, "error": "unreachable", "message": f"Cannot reach the agent: {err}"}
+
+
+# --------------------------------------------------------------------------
 # Routes
 # --------------------------------------------------------------------------
 
@@ -339,6 +390,47 @@ def index():
 @app.route("/api/stats")
 def api_stats():
     return jsonify(stats())
+
+
+@app.route("/minecraft")
+def minecraft():
+    return render_template("minecraft.html", mc=MINECRAFT)
+
+
+@app.route("/minecraft/api/status")
+def minecraft_status():
+    name = MINECRAFT.get("name", "Main PC")
+    if not mc_configured():
+        return jsonify({"configured": False, "name": name, "state": "not-configured"})
+    result = mc_request("/status", timeout=3)
+    if not result["ok"]:
+        return jsonify({"configured": True, "name": name, "state": "agent-offline", "message": result.get("message", "")})
+    return jsonify({"configured": True, "name": name, **result["data"]})
+
+
+@app.route("/minecraft/api/logs")
+def minecraft_logs():
+    result = mc_request("/logs?lines=200", timeout=3)
+    if not result["ok"]:
+        return jsonify({"ok": False, "lines": [], "message": result.get("message", "")})
+    return jsonify({"ok": True, "lines": result["data"].get("lines", [])})
+
+
+@app.route("/minecraft/api/<action>", methods=["POST"])
+def minecraft_action(action: str):
+    if action not in ("start", "stop", "restart", "command"):
+        return jsonify({"ok": False, "message": "Unknown action."}), 404
+    payload: dict = {}
+    if action == "command":
+        body = request.get_json(silent=True) or {}
+        payload = {"command": str(body.get("command", ""))}
+    result = mc_request(f"/{action}", payload=payload, timeout=10)
+    if not result["ok"]:
+        code = 409 if result.get("status") == 409 else 502
+        return jsonify({"ok": False, "message": result.get("message", "The agent is not reachable.")}), code
+    data = result["data"]
+    ok = bool(data.get("ok", True))
+    return jsonify({"ok": ok, "message": data.get("message", ""), "state": data.get("state", "")}), (200 if ok else 409)
 
 
 if __name__ == "__main__":
