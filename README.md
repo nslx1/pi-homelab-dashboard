@@ -155,7 +155,8 @@ panel to `--https=8443`.
 - Start, stop, restart and console commands need the request to come from the
   panel. A post from another web page is refused (HTTP 403), so a page open in
   another tab cannot press the buttons.
-- The dashboard has no login. Keep it on your LAN or tailnet only.
+- With `PANEL_PASSWORD` empty the dashboard has no login. Keep it on your
+  LAN or tailnet only, or set the password before you publish it.
 - To let friends join from outside, use playit.gg or port forwarding on the
   PC. This panel does not do that.
 
