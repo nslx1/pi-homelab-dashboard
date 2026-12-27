@@ -416,10 +416,31 @@ def minecraft_logs():
     return jsonify({"ok": True, "lines": result["data"].get("lines", [])})
 
 
+PANEL_HEADER = "X-Requested-With"
+PANEL_HEADER_VALUE = "minecraft-panel"
+
+
+def mc_from_panel() -> bool:
+    """Reject action POSTs that a browser sends from another web page.
+
+    The panel's JavaScript adds a custom header. A page on another site cannot
+    add that header without a CORS preflight, which this app does not allow.
+    When the browser sends an Origin header, it must also match our own host.
+    """
+    if request.headers.get(PANEL_HEADER) != PANEL_HEADER_VALUE:
+        return False
+    origin = request.headers.get("Origin")
+    if origin and origin not in (f"http://{request.host}", f"https://{request.host}"):
+        return False
+    return True
+
+
 @app.route("/minecraft/api/<action>", methods=["POST"])
 def minecraft_action(action: str):
     if action not in ("start", "stop", "restart", "command"):
         return jsonify({"ok": False, "message": "Unknown action."}), 404
+    if not mc_from_panel():
+        return jsonify({"ok": False, "message": "Request rejected. Use the buttons on the Minecraft panel."}), 403
     payload: dict = {}
     if action == "command":
         body = request.get_json(silent=True) or {}

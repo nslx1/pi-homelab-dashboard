@@ -93,7 +93,8 @@ async function refreshMcLogs() {
 
 async function mcAction(action, body) {
   try {
-    const headers = body ? { "Content-Type": "application/json" } : {};
+    const headers = { "X-Requested-With": "minecraft-panel" };
+    if (body) headers["Content-Type"] = "application/json";
     const res = await fetch(`/minecraft/api/${action}`, {
       method: "POST",
       headers,
