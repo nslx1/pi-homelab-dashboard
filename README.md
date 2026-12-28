@@ -159,9 +159,10 @@ To add a server, open **Add a server** on the Minecraft page. It has two steps:
    upload a file later.
 2. **Name and file** — type a **server name** (for example `SMP`), pick the
    **server file** (not for an empty folder), and pick **memory** from the list
-   (1 to 8 GB, used for a jar file). For a jar file, tick **I accept the
-   Minecraft EULA**. The agent then writes `eula.txt` with `eula=true` into the
-   server folder. Without it, Paper stops at once with an EULA message.
+   (1 to 8 GB, used for a jar file). For a jar file, the hint text says that
+   adding the server means you accept the **Minecraft EULA**. The agent then
+   writes `eula.txt` with `eula=true` into the server folder. Without it, Paper
+   stops at once with an EULA message.
 
 Under **More options** you can also type a **server folder** (blank makes a new
 folder `mc-agent/servers/<id>`; type a full path to use an existing folder) and

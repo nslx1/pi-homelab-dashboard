@@ -615,7 +615,7 @@ if (fileForm) {
 
 /* guided add server: step 1 type, step 2 name and file */
 const ADD_HINTS = {
-  jar: "Choose the server .jar file from your PC. It uploads to the new folder on the PC.",
+  jar: "Choose the server .jar file from your PC. It uploads to the new folder on the PC. Adding a .jar server means you accept the Minecraft EULA (https://aka.ms/MinecraftEULA).",
   bat: "Choose your .bat file. It runs as it is when you press Start.",
   empty: "This makes a new folder now. Upload a .jar or .bat file later on this page.",
 };
@@ -642,8 +642,9 @@ function mcAddKindChange() {
   const fileInput = mc$("add-file");
   if (fileField) fileField.hidden = kind === "empty";
   if (memField) memField.hidden = kind !== "jar";
-  if (eulaField) eulaField.hidden = kind !== "jar";
-  if (eula && kind !== "jar") eula.checked = false;
+  /* the EULA checkbox is always hidden; the hint text states the requirement for jar servers */
+  if (eulaField) eulaField.hidden = true;
+  if (eula) eula.checked = kind === "jar";
   if (fileInput) {
     fileInput.accept = kind === "bat" ? ".bat" : ".jar";
     fileInput.required = kind !== "empty";
