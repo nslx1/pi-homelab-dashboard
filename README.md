@@ -217,6 +217,12 @@ machine PATH. Then set the two start rules per server under **Server
 settings**: *start when the PC starts* and *start again if it crashes* (up to
 3 tries in a row, 5 seconds apart).
 
+Tick **After a PC restart only (not after an agent restart)** to start the
+server only when Windows has started again. The agent compares the Windows
+start time with the time it saved at its last start. If you only restart the
+agent, the server stays off. The agent keeps that time in `last_boot.json`, in
+the same folder as `agent.py`.
+
 ### Alerts to Discord
 
 Set `DISCORD_WEBHOOK` in `config.py` to a webhook from your Discord server

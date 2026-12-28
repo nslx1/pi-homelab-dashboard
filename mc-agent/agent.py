@@ -32,6 +32,8 @@ from urllib.parse import unquote
 BASE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE, "config.json")
 SERVERS_PATH = os.path.join(BASE, "servers.json")
+# Time of the last PC start that the agent saw. Used by the "boot only" autostart.
+BOOT_PATH = os.path.join(BASE, "last_boot.json")
 
 DEFAULTS = {
     "bind": "0.0.0.0",
@@ -68,6 +70,53 @@ def load_config() -> dict:
         with open(CONFIG_PATH, encoding="utf-8") as handle:
             config.update(json.load(handle))
     return config
+
+
+def system_boot_time() -> float | None:
+    """Wall-clock time when the PC started, or None if it is not known."""
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            ticks = ctypes.windll.kernel32.GetTickCount64()
+            return time.time() - ticks / 1000.0
+        with open("/proc/uptime", encoding="utf-8") as handle:
+            return time.time() - float(handle.read().split()[0])
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def read_last_boot() -> float | None:
+    try:
+        with open(BOOT_PATH, encoding="utf-8") as handle:
+            value = json.load(handle).get("boot_time")
+        return float(value)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def write_last_boot(boot_time: float) -> None:
+    temp = BOOT_PATH + ".tmp"
+    try:
+        with open(temp, "w", encoding="utf-8") as handle:
+            json.dump({"boot_time": round(boot_time, 1)}, handle)
+        os.replace(temp, BOOT_PATH)
+    except OSError as err:
+        sys.stdout.write(f"Cannot write last_boot.json: {err}\n")
+
+
+def pc_rebooted_since_last_start() -> bool:
+    """True when the PC has restarted since the last time the agent started.
+
+    The agent saves the PC start time at every start. When the agent only
+    restarts, the PC start time is the same, so this is False.
+    """
+    boot = system_boot_time()
+    if boot is None:
+        return False
+    last = read_last_boot()
+    write_last_boot(boot)
+    return last is not None and boot > last + 60
 
 
 def split_command(text: str) -> list[str]:
@@ -132,6 +181,7 @@ def normalize_entry(item: dict) -> dict:
     except (TypeError, ValueError):
         entry["memory_gb"] = 2.0
     entry["autostart"] = bool(entry.get("autostart", False))
+    entry["boot_only"] = bool(entry.get("boot_only", False))
     entry["auto_restart"] = bool(entry.get("auto_restart", False))
     entry["eula"] = bool(entry.get("eula", False))
     return entry
@@ -511,6 +561,7 @@ class MCServer:
                 "can_start": bool(command),
                 "memory_gb": self.entry.get("memory_gb"),
                 "autostart": bool(self.entry.get("autostart")),
+                "boot_only": bool(self.entry.get("boot_only")),
                 "auto_restart": bool(self.entry.get("auto_restart")),
                 "eula": bool(self.entry.get("eula")),
                 "state": self.state,
@@ -588,6 +639,7 @@ class MCServer:
             new_command = None
             new_port = None
             new_autostart = None
+            new_boot_only = None
             new_auto_restart = None
             new_eula = None
 
@@ -624,6 +676,8 @@ class MCServer:
                     return False, "No server.properties yet. Start the server once first."
             if "autostart" in body:
                 new_autostart = bool(body.get("autostart"))
+            if "boot_only" in body:
+                new_boot_only = bool(body.get("boot_only"))
             if "auto_restart" in body:
                 new_auto_restart = bool(body.get("auto_restart"))
             if "eula" in body:
@@ -640,6 +694,8 @@ class MCServer:
                 self.entry["command"] = new_command or None
             if new_autostart is not None:
                 self.entry["autostart"] = new_autostart
+            if new_boot_only is not None:
+                self.entry["boot_only"] = new_boot_only
             if new_auto_restart is not None:
                 self.entry["auto_restart"] = new_auto_restart
             if new_eula is not None:
@@ -974,6 +1030,7 @@ class Manager:
                     "command": command if command else None,
                     "memory_gb": body.get("memory_gb"),
                     "autostart": body.get("autostart", False),
+                    "boot_only": body.get("boot_only", False),
                     "auto_restart": body.get("auto_restart", False),
                     "eula": body.get("eula", False),
                 }
@@ -1259,10 +1316,15 @@ def main() -> None:
     if not MANAGER.list():
         print("No servers yet. Add one from the Minecraft panel.")
     print("Keep this window open. Press Ctrl+C to quit.")
+    rebooted = pc_rebooted_since_last_start()
     for server in MANAGER.list():
-        if server.entry.get("autostart"):
-            ok, message = server.start()
-            print(f"Auto start {server.name}: {message}")
+        if not server.entry.get("autostart"):
+            continue
+        if server.entry.get("boot_only") and not rebooted:
+            print(f"Skip auto start {server.name}: PC restart only, and the PC did not restart.")
+            continue
+        ok, message = server.start()
+        print(f"Auto start {server.name}: {message}")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

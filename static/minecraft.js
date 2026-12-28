@@ -206,6 +206,7 @@ function mcFillSettings(server) {
   mc$("set-port").value = server.port ?? "";
   mc$("set-command").value = server.custom_command || "";
   mc$("set-autostart").checked = !!server.autostart;
+  if (mc$("set-boot-only")) mc$("set-boot-only").checked = !!server.boot_only;
   mc$("set-autorestart").checked = !!server.auto_restart;
   if (mc$("set-eula")) mc$("set-eula").checked = !!server.eula;
   const select = mc$("set-file");
@@ -538,6 +539,7 @@ if (settingsForm) {
       name: mc$("set-name").value.trim(),
       command: mc$("set-command").value.trim(),
       autostart: mc$("set-autostart").checked,
+      boot_only: mc$("set-boot-only") ? mc$("set-boot-only").checked : false,
       auto_restart: mc$("set-autorestart").checked,
       eula: mc$("set-eula") ? mc$("set-eula").checked : false,
     };
