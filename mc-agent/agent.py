@@ -1302,6 +1302,12 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     global CFG, MANAGER
+    # pythonw.exe has no console window, so stdout and stderr are None.
+    # Use os.devnull so print and the HTTP log do not fail with an error.
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
     CFG = load_config()
     if str(CFG.get("token", "")) in BAD_TOKENS:
         print("Set a long random token in config.json first.")
